@@ -193,9 +193,12 @@ jobs:
 
       # 两个架构的产物在此单一作业里串行上传，避开矩阵并发创建 Release 的竞态；
       # --clobber 保证同一 tag 重跑时覆盖旧 asset（幂等）。
+      # 本 job 不做 checkout，工作目录不是 git 仓库；gh 必须用 GH_REPO 显式指定
+      # 仓库，否则报 fatal: not a git repository（run 48494166078 实测）。
       - name: 确保 Release 存在并上传全部 .fpk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           echo "Release tag: $RELEASE_TAG"
