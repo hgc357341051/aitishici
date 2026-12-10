@@ -942,6 +942,8 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 - [ ] 前端只用一套 SVG 图标库、不用 emoji 作功能图标（证据：lucide-vue-next）
 - [ ] 后端按 uid 分目录存储，写操作原子替换（证据：models.json）
 - [ ] 启动失败写 TRIM_TEMP_LOGFILE 并返回非零码（证据：TRIM_TEMP_LOGFILE）
+- [ ] 单包双二进制 ELF 架构正确，配错无法出包（证据：ci_verify_fpk.py——e_machine 62/183，并覆盖 platform=all、checksum=md5(app.tgz)、version 与 tag 一致、desc 完整 data URI、cmd/* 与双二进制均 0755）
+- [ ] cmd/main 架构选择分支含兜底与大声失败路径，本地与 CI 同判据（证据：arch_branch_check.py AB01–AB05）
 
 ---
 

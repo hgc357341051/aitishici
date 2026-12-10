@@ -147,6 +147,13 @@ jobs:
             package/app/server/prompt-enhancer-amd64 \
             package/app/server/prompt-enhancer-arm64
 
+      # AB01–AB05：TRIM_SYS_ARCH 优先、uname -m 兜底、未知架构大声失败、不回落。
+      # 与本地 scripts/gates/arch_branch_check.py 同一套判据，口径零漂移。
+      - name: 门禁：cmd/main 架构选择分支静态检查
+        run: |
+          set -euo pipefail
+          python3 scripts/gates/arch_branch_check.py --root .
+
       - name: fnpack 打包 --nosign 并改名为 all 产物
         run: |
           set -euo pipefail
