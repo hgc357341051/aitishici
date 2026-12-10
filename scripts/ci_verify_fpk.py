@@ -5,17 +5,25 @@ Linux 原生 fnpack 在 ext4/overlayfs 上能读到真实执行位，无需 pack
 tar header 权限修正；本校验覆盖 pack_fpk.py verify() 的同款判据，确保
 Linux 原生包与 Windows 修正包在关键项上等价。
 
+单包双二进制形态：一个 .fpk 的 app.tgz 内同时含 server/prompt-enhancer-amd64
+与 server/prompt-enhancer-arm64 两个 ELF，manifest platform=all，运行期由
+cmd/main 按 `uname -m` 选择。除权限/存在性外，还校验每个二进制的 ELF
+e_machine 字段（amd64 文件必须 EM_X86_64=62，arm64 文件必须 EM_AARCH64=183），
+防止 GOARCH 配错仍出包——装到目标机上才炸的成本高两个数量级。
+
 用法：
-    python3 scripts/ci_verify_fpk.py <fpk> --platform x86|arm --version <ver>
+    python3 scripts/ci_verify_fpk.py <fpk> --version <ver> [--platform all]
 
 检查项（任一 FAIL 即 return 1，阻断上传 Release）：
   1. 文件存在且大小 > 0
   2. 外层是 gzip+tar，含 manifest 与 app.tgz
   3. 包内 manifest checksum == md5(app.tgz 的 gzip 字节)（fnpack 写入）
-  4. 包内 manifest platform / version 与期望架构一致
+  4. 包内 manifest platform == all（固定）/ version 与期望一致
   5. desc 完整 data URI（防分号截断导致赞赏码丢失）
   6. cmd/* 全部 0755（生命周期脚本可执行）
-  7. app.tgz 内 server/prompt-enhancer 为 0755（ELF 可执行）
+  7. app.tgz 内两个 server 二进制：存在、0755、\\x7fELF magic、ELFCLASS64、
+     e_machine 与文件名架构一致（62=x86_64，183=aarch64）
+  8. www 静态资源进包
 """
 from __future__ import annotations
 
@@ -28,20 +36,43 @@ import sys
 import tarfile
 from pathlib import Path
 
+# 两个二进制与期望的 ELF e_machine（little-endian 2 字节，ELF64 header 偏移 18）
+BINARIES = [
+    ("server/prompt-enhancer-amd64", 62),    # EM_X86_64
+    ("server/prompt-enhancer-arm64", 183),   # EM_AARCH64
+]
+ELF_MAGIC = b"\x7fELF"
+ELFCLASS64 = 2
+
+
+def elf_machine(data: bytes) -> tuple[bool, int | None, str]:
+    """解析 ELF header 的 e_machine。返回 (解析成功, machine, 失败原因)。"""
+    if len(data) < 20:
+        return False, None, f"文件太短({len(data)}B)，不可能是合法 ELF"
+    if data[:4] != ELF_MAGIC:
+        return False, None, "缺少 \\x7fELF magic（非 ELF 文件）"
+    ei_class = data[4]
+    if ei_class != ELFCLASS64:
+        return False, None, f"非 64 位 ELF (EI_CLASS={ei_class})，GOARCH 可能配错"
+    machine = int.from_bytes(data[18:20], "little")
+    return True, machine, ""
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("fpk", type=Path)
-    ap.add_argument("--platform", required=True, choices=["x86", "arm"])
     ap.add_argument("--version", required=True)
+    ap.add_argument("--platform", default="all", choices=["all"],
+                    help="单包双二进制形态固定为 all（默认）")
     args = ap.parse_args()
 
     ok = True
 
-    def check(label: str, cond: bool, detail: str = "") -> None:
+    def check(label: str, cond: bool, detail: str = "") -> bool:
         nonlocal ok
         print(f"{'PASS' if cond else 'FAIL'}  {label} {detail}")
         ok = ok and bool(cond)
+        return bool(cond)  # 必须返回：双二进制循环依赖它决定是否 continue 深检
 
     check("产物存在", args.fpk.is_file())
     if not args.fpk.is_file():
@@ -64,8 +95,7 @@ def main() -> int:
         outer.close()
         return 1
 
-    man_bytes = outer.extractfile("manifest").read()
-    man = man_bytes.decode("utf-8", "replace")
+    man = outer.extractfile("manifest").read().decode("utf-8", "replace")
     appgz = outer.extractfile("app.tgz").read()
 
     # 3) checksum = md5(app.tgz gzip 字节)，与 pack_fpk.py update_checksum 同口径
@@ -75,7 +105,7 @@ def main() -> int:
           bool(chk) and chk.group(1).lower() == actual_md5,
           f"(包内={chk.group(1) if chk else 'MISSING'} 实测={actual_md5})")
 
-    # 4) platform / version 与矩阵期望一致
+    # 4) platform 固定 all / version 与 tag 一致
     pm = re.search(r"(?m)^platform\s*=\s*(\S+)\s*$", man)
     vm = re.search(r"(?m)^version\s*=\s*(\S+)\s*$", man)
     check(f"platform == {args.platform}",
@@ -99,20 +129,30 @@ def main() -> int:
            if m.name.startswith("cmd/") and m.isfile() and (m.mode & 0o777) != 0o755]
     check("cmd/* 均为 0755", not bad, str(bad[:3]))
 
-    # 7) 内层 app.tgz：server ELF 0755 + www 资源进包
+    # 7) 内层 app.tgz：双二进制存在 + 0755 + ELF 架构校验 + www 资源进包
     try:
         inner = tarfile.open(fileobj=io.BytesIO(gzip.decompress(appgz)), mode="r")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL 内层 app.tgz 无法解析: {exc}", file=sys.stderr)
         outer.close()
         return 1
-    bin_info = next((m for m in inner.getmembers()
-                     if m.name == "server/prompt-enhancer"), None)
-    mode = oct(bin_info.mode & 0o777) if bin_info else "MISSING"
-    check("server/prompt-enhancer 为 0755",
-          bool(bin_info) and (bin_info.mode & 0o777) == 0o755, f"(mode={mode})")
-    www = [m.name for m in inner.getmembers()
-           if m.name.startswith("www/") and m.isfile()]
+    members = {m.name: m for m in inner.getmembers()}
+    for bin_name, expect_machine in BINARIES:
+        info = members.get(bin_name)
+        if not check(f"{bin_name} 存在", info is not None):
+            continue
+        if not check(f"{bin_name} 为 0755", (info.mode & 0o777) == 0o755,
+                     f"(mode={oct(info.mode & 0o777)})"):
+            continue
+        data = inner.extractfile(info).read()
+        parsed, machine, why = elf_machine(data)
+        if not check(f"{bin_name} 是合法 64 位 ELF", parsed, f"({why})" if not parsed else ""):
+            continue
+        check(f"{bin_name} e_machine == {expect_machine}"
+              + ("(EM_X86_64)" if expect_machine == 62 else "(EM_AARCH64)"),
+              machine == expect_machine,
+              f"(实际={machine})")
+    www = [n for n in members if n.startswith("www/") and members[n].isfile()]
     check("www 静态资源进包",
           any(n == "www/index.html" for n in www), f"({len(www)} files)")
     inner.close()

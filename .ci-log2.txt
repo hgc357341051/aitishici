@@ -1,0 +1,89 @@
+﻿2026-12-10T07:16:50.4023654Z Current runner version: '2.338.2'
+2026-12-10T07:16:50.4048352Z ##[group]Runner Image Provisioner
+2026-12-10T07:16:50.4049206Z Hosted Compute Agent
+2026-12-10T07:16:50.4049959Z Version: 20261111.635
+2026-12-10T07:16:50.4050768Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-10T07:16:50.4051614Z Build Date: 2026-11-11T01:49:01Z
+2026-12-10T07:16:50.4052347Z Worker ID: {380ff9c4-ad32-4671-bae8-b9a7876072c5}
+2026-12-10T07:16:50.4053097Z Region: eastus
+2026-12-10T07:16:50.4053708Z Cloud: Azure
+2026-12-10T07:16:50.4054251Z ##[endgroup]
+2026-12-10T07:16:50.4055766Z ##[group]Operating System
+2026-12-10T07:16:50.4056437Z Ubuntu
+2026-12-10T07:16:50.4056956Z 26.04.1
+2026-12-10T07:16:50.4057611Z LTS
+2026-12-10T07:16:50.4058165Z ##[endgroup]
+2026-12-10T07:16:50.4058828Z ##[group]Runner Image
+2026-12-10T07:16:50.4059441Z Image: ubuntu-26.04
+2026-12-10T07:16:50.4060078Z Version: 20261129.15.1
+2026-12-10T07:16:50.4061746Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-10T07:16:50.4063810Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-10T07:16:50.4064795Z ##[endgroup]
+2026-12-10T07:16:50.4066013Z ##[group]GITHUB_TOKEN Permissions
+2026-12-10T07:16:50.4068140Z Contents: write
+2026-12-10T07:16:50.4068884Z Metadata: read
+2026-12-10T07:16:50.4069461Z ##[endgroup]
+2026-12-10T07:16:50.4072045Z Secret source: Actions
+2026-12-10T07:16:50.4073046Z Cache mode: write
+2026-12-10T07:16:50.4074053Z Prepare workflow directory
+2026-12-10T07:16:50.4603723Z Prepare all required actions
+2026-12-10T07:16:50.4653880Z Getting action download info
+2026-12-10T07:16:50.7302430Z Download action repository 'actions/download-artifact@v4' (SHA:d3f86a106a0bac45b974a628896c90dbdf5c8093)
+2026-12-10T07:16:51.0771594Z Complete job name: 关联产物到 Release
+2026-12-10T07:16:51.1642082Z ##[group]Run actions/download-artifact@v4
+2026-12-10T07:16:51.1643055Z with:
+2026-12-10T07:16:51.1643510Z   pattern: fpk-*
+2026-12-10T07:16:51.1644001Z   path: dist
+2026-12-10T07:16:51.1644459Z   merge-multiple: true
+2026-12-10T07:16:51.1644973Z   repository: hgc357341051/aitishici
+2026-12-10T07:16:51.1645533Z   run-id: 48494166078
+2026-12-10T07:16:51.1646195Z env:
+2026-12-10T07:16:51.1646638Z   RELEASE_TAG: v0.2.1
+2026-12-10T07:16:51.1647336Z   FNPACK_URL: https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64
+2026-12-10T07:16:51.1648314Z   FNPACK_SHA256: f1c8579c161b4dea79cbe193343a32a52b238a77312c73ade7672880408a0269
+2026-12-10T07:16:51.1649108Z ##[endgroup]
+2026-12-10T07:16:51.9294554Z (node:2256) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T07:16:51.9298064Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T07:16:52.0541100Z Found 2 artifact(s)
+2026-12-10T07:16:52.0543389Z Filtering artifacts by pattern 'fpk-*'
+2026-12-10T07:16:52.0570675Z Preparing to download the following artifacts:
+2026-12-10T07:16:52.0574851Z - fpk-x86 (ID: 16375034245, Size: 2959399, Expected Digest: sha256:170c3f9712df0b52b1f8e5db0ae79811160810ed1f7e6f6f033852b25de0fc53)
+2026-12-10T07:16:52.0580062Z - fpk-arm (ID: 16374889335, Size: 2746179, Expected Digest: sha256:d0af8765da9238d5e0af7aadd24095b18c8e46611b8561d0871ad290cbcf4a14)
+2026-12-10T07:16:52.2207011Z Redirecting to blob download url: https://productionresultssa30.blob.core.windows.net/actions-results/59c01ae0-c5a1-882b-9185-758932f50923/workflow-job-run-d5889bf5-250c-5636-a791-9c0b3c257782/artifacts/bd1f1c6fca12365869ffb1c824f7cd3e7e827fef2ae6734fffdd80f3f51415a7.zip
+2026-12-10T07:16:52.2209499Z Starting download of artifact to: /home/runner/work/aitishici/aitishici/dist
+2026-12-10T07:16:52.2313545Z Redirecting to blob download url: https://productionresultssa30.blob.core.windows.net/actions-results/59c01ae0-c5a1-882b-9185-758932f50923/workflow-job-run-384e68a2-6340-5331-91ed-52fd77a0068c/artifacts/5ab2cdba5722d076cd934f658af4ed5c04b96efdb212905ced123d9f8f376101.zip
+2026-12-10T07:16:52.2316166Z Starting download of artifact to: /home/runner/work/aitishici/aitishici/dist
+2026-12-10T07:16:52.3102599Z (node:2256) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-10T07:16:52.3834949Z SHA256 digest of downloaded artifact is 170c3f9712df0b52b1f8e5db0ae79811160810ed1f7e6f6f033852b25de0fc53
+2026-12-10T07:16:52.3835813Z Artifact download completed successfully.
+2026-12-10T07:16:52.4162587Z SHA256 digest of downloaded artifact is d0af8765da9238d5e0af7aadd24095b18c8e46611b8561d0871ad290cbcf4a14
+2026-12-10T07:16:52.4163610Z Artifact download completed successfully.
+2026-12-10T07:16:52.4164054Z Total of 2 artifact(s) downloaded
+2026-12-10T07:16:52.4168356Z Download artifact has finished successfully
+2026-12-10T07:16:52.4437352Z ##[group]Run set -euo pipefail
+2026-12-10T07:16:52.4437833Z [36;1mset -euo pipefail[0m
+2026-12-10T07:16:52.4438194Z [36;1mecho "Release tag: $RELEASE_TAG"[0m
+2026-12-10T07:16:52.4438580Z [36;1mls -l dist/*.fpk[0m
+2026-12-10T07:16:52.4438982Z [36;1mif ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then[0m
+2026-12-10T07:16:52.4439548Z [36;1m  gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --generate-notes \[0m
+2026-12-10T07:16:52.4440061Z [36;1m    dist/prompt-enhancer-*.fpk[0m
+2026-12-10T07:16:52.4440758Z [36;1melse[0m
+2026-12-10T07:16:52.4441186Z [36;1m  gh release upload "$RELEASE_TAG" dist/prompt-enhancer-*.fpk --clobber[0m
+2026-12-10T07:16:52.4441655Z [36;1mfi[0m
+2026-12-10T07:16:52.4441963Z [36;1mecho "--- 已关联到 $RELEASE_TAG 的产物 ---"[0m
+2026-12-10T07:16:52.4442454Z [36;1mgh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'[0m
+2026-12-10T07:16:52.4479510Z shell: /usr/bin/bash -e {0}
+2026-12-10T07:16:52.4479921Z env:
+2026-12-10T07:16:52.4480456Z   RELEASE_TAG: v0.2.1
+2026-12-10T07:16:52.4480998Z   FNPACK_URL: https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64
+2026-12-10T07:16:52.4481636Z   FNPACK_SHA256: f1c8579c161b4dea79cbe193343a32a52b238a77312c73ade7672880408a0269
+2026-12-10T07:16:52.4484526Z   GH_TOKEN: ***
+2026-12-10T07:16:52.4484808Z ##[endgroup]
+2026-12-10T07:16:52.4634850Z Release tag: v0.2.1
+2026-12-10T07:16:52.4674347Z -rw-r--r-- 1 runner runner 2745170 Dec 10 07:16 dist/prompt-enhancer-arm-0.2.1.fpk
+2026-12-10T07:16:52.4675230Z -rw-r--r-- 1 runner runner 2958322 Dec 10 07:16 dist/prompt-enhancer-x86-0.2.1.fpk
+2026-12-10T07:16:54.7887381Z failed to run git: fatal: not a git repository (or any of the parent directories): .git
+2026-12-10T07:16:54.7890935Z 
+2026-12-10T07:16:54.7922204Z ##[error]Process completed with exit code 1.
+2026-12-10T07:16:54.8020984Z Cleaning up orphan processes
+2026-12-10T07:16:54.8412808Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

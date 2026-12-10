@@ -38,7 +38,7 @@ RAW_NAME = "prompt-enhancer.fpk"  # fnpack 固定输出到 cwd 的文件名
 
 # 需要可执行位的文件：生命周期脚本（相对外层）与 ELF（相对内层 app.tgz）
 EXEC_OUTER = lambda name: name.startswith("cmd/") and not name.endswith("/")
-EXEC_INNER = lambda name: name == "server/prompt-enhancer"
+EXEC_INNER = lambda name: name in ("server/prompt-enhancer-amd64", "server/prompt-enhancer-arm64")
 
 
 def clone_info(info: tarfile.TarInfo, mode: int) -> tarfile.TarInfo:
@@ -169,9 +169,10 @@ def verify(path: Path) -> bool:
     check("cmd/* 均为 0755", not outer_bad, str(outer_bad[:3]))
 
     a = tarfile.open(fileobj=io.BytesIO(gzip.decompress(appgz)), mode="r")
-    bin_info = next((m for m in a.getmembers() if m.name == "server/prompt-enhancer"), None)
-    check("server/prompt-enhancer 为 0755", bool(bin_info) and bin_info.mode == 0o755,
-          f"(mode={oct(bin_info.mode) if bin_info else 'MISSING'})")
+    for bin_name in ("server/prompt-enhancer-amd64", "server/prompt-enhancer-arm64"):
+        bin_info = next((m for m in a.getmembers() if m.name == bin_name), None)
+        check(f"{bin_name} 为 0755", bool(bin_info) and bin_info.mode == 0o755,
+              f"(mode={oct(bin_info.mode) if bin_info else 'MISSING'})")
     www = [m.name for m in a.getmembers() if m.name.startswith("www/") and m.isfile()]
     check("www 静态资源进包", any(n == "www/index.html" for n in www)
           and any(n == "www/reward-code.png" for n in www), f"({len(www)} files)")

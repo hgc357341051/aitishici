@@ -1,19 +1,26 @@
-BINARY := package/app/server/prompt-enhancer
+BIN_AMD64 := package/app/server/prompt-enhancer-amd64
+BIN_ARM64 := package/app/server/prompt-enhancer-arm64
 DEV_DATA_DIR ?= .dev-data
 
-.PHONY: build-x86 build-arm package dev test
+.PHONY: build-amd64 build-arm64 build package dev test
 
 # 静态二进制：CGO_ENABLED=0 不可省略，fnOS 无 Go 运行时且无保证的 libc 版本。
-build-x86:
-	cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../$(BINARY) ./cmd/prompt-enhancer
+# 单包双架构（ADR-0008）：两个架构的二进制都进同一个包，manifest platform=all，
+# cmd/main 启动时按 TRIM_SYS_ARCH / uname -m 选择。
+build-amd64:
+	cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../$(BIN_AMD64) ./cmd/prompt-enhancer
 
-build-arm:
-	cd server && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../$(BINARY) ./cmd/prompt-enhancer
+build-arm64:
+	cd server && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../$(BIN_ARM64) ./cmd/prompt-enhancer
 
-# x86 包：manifest platform=x86；arm 包需先把 manifest 的 platform 改为 arm 再打包。
-package: build-x86
+build: build-amd64 build-arm64
+
+package: build
 	mkdir -p dist package/app/www
+	rm -rf package/app/www && mkdir -p package/app/www
 	cp -R web/dist/. package/app/www/
+	rm -f package/app/www/diag.html
+	chmod 755 package/cmd/* $(BIN_AMD64) $(BIN_ARM64)
 	cd package && fnpack build --nosign
 	mkdir -p dist && mv package/*.fpk dist/
 

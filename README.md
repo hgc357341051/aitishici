@@ -64,7 +64,7 @@ rm -rf package/app/www && mkdir -p package/app/www
 cp -R web/dist/. package/app/www/ && rm -f package/app/www/diag.html
 
 # 3. 出包 + 修权限 + 重算校验（一条命令，见下方说明）
-python scripts/pack_fpk.py --output dist/prompt-enhancer-x86-0.2.1.fpk
+python scripts/pack_fpk.py --output dist/prompt-enhancer-all-0.3.0.fpk
 ```
 
 **`scripts/pack_fpk.py` 不能省。** Windows 版 fnpack 读 Windows 文件属性，感知不到 Git Bash 的 `chmod +x`，会把包内所有文件写成 `0666`、目录 `0777`。`cmd/main` 里的 `[ ! -x "$APP_BIN" ]` 会在缺执行位的 ELF 上确定性失败，装机后应用起不来；官方文档未承诺安装器自动补执行位。脚本在 fnpack 出包后修正两层 tar header（`cmd/*` 与 `server/prompt-enhancer` 置 `0755`，目录 `0755`，其余 `0644`），并按 `checksum = md5(app.tgz 的 gzip 字节)` 重算 manifest 里的校验值，最后回读自验。
@@ -75,16 +75,16 @@ python scripts/pack_fpk.py --output dist/prompt-enhancer-x86-0.2.1.fpk
 
 **静态资源由应用自己提供。** 统一网关只把 `/app/prompt-enhancer/**` 原样转发到 `app.sock`，没有「系统托管 `app/www`」这一层。后端 `httpapi/static.go` 负责把前缀映射到 `${TRIM_APPDEST}/www`（`WWW_DIR` 由 `cmd/main` 注入），并同时兼容「网关保留前缀」与「网关剥掉前缀」两种形态。禁止改用 `http.FileServer`——它的自动 301 会在 iframe 里丢前缀或形成重定向循环。
 
-**Go 是架构相关二进制，必须 x86 / arm 分别打包两个 `.fpk`**：arm 包先把 `package/manifest` 的 `platform=x86` 改为 `platform=arm`，用 `GOARCH=arm64` 重编译，再单独打包。`platform=all` 仅适用于不含架构二进制的包。fnOS 未提供 Go 运行时，因此不声明 `install_dep_apps`，二进制随包分发。
+**单包双架构（ADR-0008）**：一个 `.fpk` 内同时含 `server/prompt-enhancer-amd64` 与 `server/prompt-enhancer-arm64` 两个静态 ELF，manifest `platform=all`，`cmd/main` 启动时按 `TRIM_SYS_ARCH`（官方系统架构变量，取值枚举未公开）优先、`uname -m` 兜底选择二进制，未知架构大声失败绝不回退。官方 FAQ 为此留有口子（「必要时分别提供对应产物，并在运行时选择」），但 Manifest 页对 `all` 的严格定义是「仅当不包含特定架构二进制时使用」——**审核是否放行需装机/过审实测，若被拒回退方案是恢复双包**。fnOS 未提供 Go 运行时，不声明 `install_dep_apps`，二进制随包分发。
 
 正式上架前按[应用签名](https://developer.fnnas.com/docs/quick-started/app-signing/)配置证书并去掉 `--nosign`；签名包带 `META-INF/` 校验清单，**不能**用 `pack_fpk.py` 改归档，应直接在 Linux 环境打包。
 
-## GitHub Release 自动打包（双架构）
+## GitHub Release 自动打包（单包双架构）
 
 目标仓库：`https://github.com/hgc357341051/aitishici`。工作流在 `.github/workflows/release.yml`：
 
 - 触发：推送 `v*` tag（如 `v0.2.1`），或手动 `workflow_dispatch` 并填写 tag。版本从 tag 名剥掉 `v` 得到。
-- 矩阵：`amd64 → platform=x86 → prompt-enhancer-x86-<version>.fpk`；`arm64 → platform=arm → prompt-enhancer-arm-<version>.fpk`。前后端分离：前端产物共用，后端按 `GOARCH` 交叉编译。
+- 单产物：一个 job 内交叉编译 `amd64`/`arm64` 两个二进制（均进包）→ `prompt-enhancer-all-<version>.fpk`。前端产物与架构无关，build 一次。
 - 顺序要点：先用 `scripts/ci_prepare_manifest.py` 写回 `version`/`platform`（前端 build 会读 manifest 注入 `__APP_VERSION__`，顺序不能反）→ `npm ci && npm run build` → **清空后**重铺 `package/app/www` → 交叉编译 → `chmod 755` → 官方 Linux 版 fnpack 1.3.4（`--nosign`，下载带 SHA256 校验）→ `scripts/ci_verify_fpk.py` 校验 → 两个产物关联到同一 tag 的 Release（`gh release create/upload --clobber`，幂等可重跑）。
 - `ci_prepare_manifest.py` 只按行替换 `version=` / `platform=`，绝不重写反引号包裹的 16KB `desc` data URI——fnpack 的 INI 解析器会把 `;base64` 的分号当注释，改写会截断赞赏码。`ci_verify_fpk.py` 用标准库核对 checksum / 权限 / desc / 版本，任一失败即阻断上传。
 - 打包环境**禁止** `PORT` / `DEV_UID`：一旦设置 `PORT`，后端会监听 TCP 而非网关 Unix Socket。
