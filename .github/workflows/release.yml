@@ -88,7 +88,9 @@ jobs:
           echo "$FNPACK_SHA256  $RUNNER_TEMP/fnpack" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/fnpack"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          fnpack --help >/dev/null
+          # GITHUB_PATH 只在「后续 step」生效，当前 step 内 PATH 不含 RUNNER_TEMP，
+          # 必须用绝对路径自检（此前用裸 fnpack 导致 exit 127：command not found）。
+          "$RUNNER_TEMP/fnpack" --help >/dev/null
 
       # 版本从 tag 推导：v0.2.1 -> 0.2.1。version 必须在前端 build 前写回 manifest。
       - name: 推导版本并按架构改写 manifest（version + platform）
