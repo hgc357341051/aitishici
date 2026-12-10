@@ -95,7 +95,7 @@
 | 成本 | 用户自带模型与 Key，应用不收款、不代付；零第三方 SaaS 依赖 | 不需要支付/订阅状态机；金额表示法见 §5.2 |
 | 合规 | API Key 属敏感信息；用户提示词可能含业务代码；网关已做登录校验 | 密钥密文落盘；不写日志正文；不声明文件授权；数据只留在用户指定模型服务 |
 | 团队能力 | 已定 Go + Vue3 + Vite；Go 用标准库即可完成 HTTP/SSE，无框架学习成本 | 后端零第三方依赖，静态链接；前端锁 Vue 3.5 / Vite 5.4 |
-| 平台 | fnOS `os_min_version=1.1.3100`；Native；无 Go 运行时；`platform` 只能 x86/arm/all | 二进制随包静态分发；双包交付，详见 §3.3 |
+| 平台 | fnOS `os_min_version=1.1.3100`；Native；无 Go 运行时；`platform` 只能 x86/arm/all | 二进制随包静态分发；单包双架构交付（ADR-0008），详见 §3.3 |
 
 ---
 
@@ -146,15 +146,14 @@
 
 ### 3.3 Go 架构打包：确切结论
 
-**结论：分别打两个 `.fpk`，manifest 中 `platform=x86` 与 `platform=arm`；包内各只放一个对应架构的静态二进制。不使用 `all`，不使用双二进制 + install_callback 选择。**
+**结论（v0.3.0，ADR-0008 推翻双包）：打一个 `.fpk`，manifest `platform=all`；包内 `app/server/` 同时放 `prompt-enhancer-amd64` 与 `prompt-enhancer-arm64` 两个静态 ELF，`cmd/main` 启动时按 `TRIM_SYS_ARCH`（优先）/`uname -m`（兜底）选择，未知架构 fail loud。官方依据：FAQ「必要时分别提供对应产物，并在运行时选择」；审核放行需装机实测，被拒回退双包。**
 
 构建命令（Makefile / CI）：
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o package/app/server/prompt-enhancer ./server/cmd/prompt-enhancer
-# x86 包：manifest platform=x86，fnpack build --nosign → prompt-enhancer-0.1.0-x86.fpk
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o package/app/server/prompt-enhancer ./server/cmd/prompt-enhancer
-# arm 包：manifest platform=arm，fnpack build --nosign → prompt-enhancer-0.1.0-arm.fpk
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o package/app/server/prompt-enhancer-amd64 ./server/cmd/prompt-enhancer
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o package/app/server/prompt-enhancer-arm64 ./server/cmd/prompt-enhancer
+# manifest platform=all，fnpack build --nosign → prompt-enhancer-all-<version>.fpk（单包双架构，ADR-0008）
 ```
 
 必须写进规格的坑：
@@ -297,7 +296,7 @@ D:/xiaohu/po/
 ├── SPEC.md                              # 本文件（Phase 1 交付）
 ├── openapi.yaml                         # OpenAPI 3.0.3，前后端唯一接口契约
 ├── README.md
-├── Makefile                             # build-x86 / build-arm / package / dev
+├── Makefile                             # build-amd64 / build-arm64 / build / package / dev
 ├── web/                                 # Vue3 + Vite 前端
 │   ├── package.json                     # vue 3.5.x / vite 5.4.x / pinia 2.2.x / lucide-vue-next 0.468.x
 │   ├── vite.config.ts                   # base='/app/prompt-enhancer/'，dev proxy → localhost:8080
@@ -336,7 +335,7 @@ D:/xiaohu/po/
 │       ├── store/sessions.go            # 按 uid 分目录
 │       └── enhancer/prompt.go           # system prompt 模板 v1 + 六要素校验
 ├── package/                             # fnpack 包模板（由 fnpack create 生成后改造）
-│   ├── manifest                         # platform=x86（arm 构建时替换为 arm）
+│   ├── manifest                         # platform=all（v0.3.0 单包双架构，ADR-0008）
 │   ├── config/privilege
 │   ├── config/resource
 │   ├── wizard/config                    # 仅 tips 提示，无密钥字段
@@ -725,7 +724,7 @@ desc="<文本兜底描述>（HTML，含 <img src='data:image/webp;base64,<16331 
 maintainer=hgc357341051
 distributor=hgc357341051
 source=thirdparty
-platform=x86
+platform=all
 desktop_uidir=ui
 desktop_applaunchname=prompt-enhancer.main
 os_min_version=1.1.3100
@@ -942,14 +941,14 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 - [ ] 前端只用一套 SVG 图标库、不用 emoji 作功能图标（证据：lucide-vue-next）
 - [ ] 后端按 uid 分目录存储，写操作原子替换（证据：models.json）
 - [ ] 启动失败写 TRIM_TEMP_LOGFILE 并返回非零码（证据：TRIM_TEMP_LOGFILE）
-- [ ] 单包双二进制 ELF 架构正确，配错无法出包（证据：ci_verify_fpk.py——e_machine 62/183，并覆盖 platform=all、checksum=md5(app.tgz)、version 与 tag 一致、desc 完整 data URI、cmd/* 与双二进制均 0755）
-- [ ] cmd/main 架构选择分支含兜底与大声失败路径，本地与 CI 同判据（证据：arch_branch_check.py AB01–AB05）
+- [ ] 单包双二进制 ELF 架构正确，配错无法出包（证据：ci_verify_fpk.py——e_machine 62/183、prompt-enhancer-amd64，并覆盖 platform=all、checksum=md5(app.tgz)、version 与 tag 一致、desc 完整 data URI、cmd/* 与双二进制均 0755）
+- [ ] cmd/main 架构选择分支含兜底与大声失败路径，本地与 CI 同判据（证据：resolve_app_bin，arch_branch_check.py AB01–AB05）
 
 ---
 
 ## 13. 验收方式与端到端验证
 
-- [ ] `make build-x86 && make build-arm` 产出两个 `.fpk`，`platform` 分别为 `x86`/`arm`，二进制 `file` 显示为 statically linked。
+- [ ] `make build` 交叉编译出 amd64/arm64 两个 ELF，`make package` 产出单个 `.fpk`（`platform=all`），包内 `ci_verify_fpk.py` 校验通过（含 e_machine 62/183）。
 - [ ] 用 `appcenter-cli install-fpk` 在 x86 测试设备安装，桌面入口 `/app/prompt-enhancer` 能打开，页面首屏可见输入框与模型入口。
 - [ ] 在「模型管理」添加 OpenAI 兼容模型并「测试连接」返回 `ok:true`；再添加一个 Anthropic 原生模型并测试通过。
 - [ ] 输入「帮我审查这段 Python 代码」，场景选 development / code_review，点增强：结果含六个标题 `## ①`…`## ⑥`，`⑥ 验收标准` 有 3–6 条 `- [ ]`。
