@@ -77,7 +77,14 @@ python scripts/pack_fpk.py --output dist/prompt-enhancer-all-0.3.0.fpk
 
 **单包双架构（ADR-0008）**：一个 `.fpk` 内同时含 `server/prompt-enhancer-amd64` 与 `server/prompt-enhancer-arm64` 两个静态 ELF，manifest `platform=all`，`cmd/main` 启动时按 `TRIM_SYS_ARCH`（官方系统架构变量，取值枚举未公开）优先、`uname -m` 兜底选择二进制，未知架构大声失败绝不回退。官方 FAQ 为此留有口子（「必要时分别提供对应产物，并在运行时选择」），但 Manifest 页对 `all` 的严格定义是「仅当不包含特定架构二进制时使用」——**审核是否放行需装机/过审实测，若被拒回退方案是恢复双包**。fnOS 未提供 Go 运行时，不声明 `install_dep_apps`，二进制随包分发。
 
-正式上架前按[应用签名](https://developer.fnnas.com/docs/quick-started/app-signing/)配置证书并去掉 `--nosign`；签名包带 `META-INF/` 校验清单，**不能**用 `pack_fpk.py` 改归档，应直接在 Linux 环境打包。
+### 官方签名发布（ADR-0009）
+
+`--nosign` 包官方定位为 "For local debugging only"，无法发布到官方开发者平台。正式发布流程（ADR-0009）：
+
+1. **本地签发链路**：`openssl` 生成 `developer.key` + CSR（私钥只保本地 `.signing/`，已 gitignore，绝不入库）→ 在官方开发者平台签发 `developer.crt` → `fnpack cert import` 导入证书；
+2. **本地签名打包**：`fnpack build --key .signing/developer.key --cert .signing/developer.crt -d package`，签名后 fpk 内自动含 `META-INF/signature.json` / `checksums.json` / `developer.crt` 三件套；
+3. **CI 签名打包**：把两个文件的 base64（`base64 -w0 developer.key developer.crt`）分别配到仓库 Secrets `FNPACK_KEY_B64` / `FNPACK_CERT_B64`，release.yml 自动还原到 `$RUNNER_TEMP` 并显式传给 fnpack；任一 Secret 缺失直接 fail loud，**绝不静默回退 `--nosign`**；
+4. **签名包禁改归档**：签名包带 `META-INF/` 校验清单，**不能**用 `pack_fpk.py` 改 tar header / 重算 checksum（会破坏签名），必须由 fnpack 一次成型；`pack_fpk.py` 仅限本地 Windows 未签名调试包。
 
 ## GitHub Release 自动打包（单包双架构）
 
@@ -85,7 +92,7 @@ python scripts/pack_fpk.py --output dist/prompt-enhancer-all-0.3.0.fpk
 
 - 触发：推送 `v*` tag（如 `v0.2.1`），或手动 `workflow_dispatch` 并填写 tag。版本从 tag 名剥掉 `v` 得到。
 - 单产物：一个 job 内交叉编译 `amd64`/`arm64` 两个二进制（均进包）→ `prompt-enhancer-all-<version>.fpk`。前端产物与架构无关，build 一次。
-- 顺序要点：先用 `scripts/ci_prepare_manifest.py` 写回 `version`/`platform`（前端 build 会读 manifest 注入 `__APP_VERSION__`，顺序不能反）→ `npm ci && npm run build` → **清空后**重铺 `package/app/www` → 交叉编译 → `chmod 755` → 官方 Linux 版 fnpack 1.3.4（`--nosign`，下载带 SHA256 校验）→ `scripts/ci_verify_fpk.py` 校验 → 两个产物关联到同一 tag 的 Release（`gh release create/upload --clobber`，幂等可重跑）。
+- 顺序要点：先用 `scripts/ci_prepare_manifest.py` 写回 `version`/`platform`（前端 build 会读 manifest 注入 `__APP_VERSION__`，顺序不能反）→ `npm ci && npm run build` → **清空后**重铺 `package/app/www` → 交叉编译 → `chmod 755` → 从 Secrets `FNPACK_KEY_B64` / `FNPACK_CERT_B64` 还原签名材料（缺失 fail loud）→ 官方 Linux 版 fnpack 1.3.4 显式签名打包 `--key/--cert`（下载带 SHA256 校验）→ `scripts/ci_verify_fpk.py --require-signature` 校验签名三件套 → 产物关联到同一 tag 的 Release（`gh release create/upload --clobber`，幂等可重跑）。
 - `ci_prepare_manifest.py` 只按行替换 `version=` / `platform=`，绝不重写反引号包裹的 16KB `desc` data URI——fnpack 的 INI 解析器会把 `;base64` 的分号当注释，改写会截断赞赏码。`ci_verify_fpk.py` 用标准库核对 checksum / 权限 / desc / 版本，任一失败即阻断上传。
 - 打包环境**禁止** `PORT` / `DEV_UID`：一旦设置 `PORT`，后端会监听 TCP 而非网关 Unix Socket。
 - 首次使用：先推一个测试 tag（如 `v0.2.1-test`）验证 Release 关联与两包校验；ARM 包需真机装机验证。

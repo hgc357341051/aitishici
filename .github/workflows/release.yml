@@ -154,21 +154,49 @@ jobs:
           set -euo pipefail
           python3 scripts/gates/arch_branch_check.py --root .
 
-      - name: fnpack 打包 --nosign 并改名为 all 产物
+      - name: 还原签名密钥与证书（GitHub Secrets base64 注入）
+        env:
+          FNPACK_KEY_B64: ${{ secrets.FNPACK_KEY_B64 }}
+          FNPACK_CERT_B64: ${{ secrets.FNPACK_CERT_B64 }}
+        run: |
+          set -euo pipefail
+          # 官方签名（ADR-0009）：--nosign 包仅限本地调试，官方开发者平台拒收。
+          # 密钥/证书经 base64 编码注入（PEM 多行文本会被 GitHub Secrets 尾部
+          # trim 损坏），只写进 RUNNER_TEMP（runner 一次性，不落日志不入仓库）。
+          if [ -z "${FNPACK_KEY_B64:-}" ] || [ -z "${FNPACK_CERT_B64:-}" ]; then
+            echo "缺少签名 Secrets：请配置 FNPACK_KEY_B64 / FNPACK_CERT_B64（内容为 developer.key / developer.crt 的 base64）" >&2
+            echo "生成方式：base64 -w0 developer.key developer.crt；本地私钥只保 .signing/，绝不入仓库" >&2
+            exit 1
+          fi
+          echo "$FNPACK_KEY_B64" | base64 -d > "$RUNNER_TEMP/developer.key"
+          echo "$FNPACK_CERT_B64" | base64 -d > "$RUNNER_TEMP/developer.crt"
+          # 自检：非空 + PEM 头。坏 Secret 在打包前 fail loud，绝不静默回退 --nosign。
+          for f in "$RUNNER_TEMP/developer.key" "$RUNNER_TEMP/developer.crt"; do
+            test -s "$f" || { echo "签名文件为空: $f（Secrets base64 解码失败？）" >&2; exit 1; }
+          done
+          grep -q "BEGIN" "$RUNNER_TEMP/developer.key" || { echo "developer.key 非 PEM 格式（缺少 BEGIN 头）" >&2; exit 1; }
+          grep -q "BEGIN CERTIFICATE" "$RUNNER_TEMP/developer.crt" || { echo "developer.crt 非 PEM 证书（缺少 BEGIN CERTIFICATE 头）" >&2; exit 1; }
+          openssl x509 -in "$RUNNER_TEMP/developer.crt" -noout -subject
+
+      - name: fnpack 官方签名打包并改名为 all 产物
         run: |
           set -euo pipefail
           rm -f prompt-enhancer.fpk
-          fnpack build --nosign -d package
+          # 显式传 --key/--cert（fnpack 1.3.4 官方签名用法）：签名后 fpk 内自动含
+          # META-INF/signature.json / checksums.json / developer.crt 三件套。
+          # 不允许 --nosign 回退；下一步 ci_verify_fpk.py --require-signature 复核三件套。
+          fnpack build --key "$RUNNER_TEMP/developer.key" --cert "$RUNNER_TEMP/developer.crt" -d package
           test -s prompt-enhancer.fpk
           mkdir -p dist
           mv prompt-enhancer.fpk "dist/prompt-enhancer-all-${VERSION}.fpk"
 
-      - name: 校验产物（checksum / 权限 / ELF 架构 / desc / 版本）
+      - name: 校验产物（checksum / 权限 / ELF 架构 / desc / 版本 / 签名三件套）
         run: |
           set -euo pipefail
           python3 scripts/ci_verify_fpk.py \
             "dist/prompt-enhancer-all-${VERSION}.fpk" \
-            --version "$VERSION"
+            --version "$VERSION" \
+            --require-signature
 
       - name: 上传构建产物供 release 作业汇总
         uses: actions/upload-artifact@v4

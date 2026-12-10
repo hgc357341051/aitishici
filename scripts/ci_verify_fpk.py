@@ -13,6 +13,7 @@ e_machine 字段（amd64 文件必须 EM_X86_64=62，arm64 文件必须 EM_AARCH
 
 用法：
     python3 scripts/ci_verify_fpk.py <fpk> --version <ver> [--platform all]
+                                      [--require-signature]
 
 检查项（任一 FAIL 即 return 1，阻断上传 Release）：
   1. 文件存在且大小 > 0
@@ -24,6 +25,10 @@ e_machine 字段（amd64 文件必须 EM_X86_64=62，arm64 文件必须 EM_AARCH
   7. app.tgz 内两个 server 二进制：存在、0755、\\x7fELF magic、ELFCLASS64、
      e_machine 与文件名架构一致（62=x86_64，183=aarch64）
   8. www 静态资源进包
+  9. --require-signature（CI 发布包必查，本地未签名构建不加）：
+     外层含 META-INF/signature.json、META-INF/checksums.json、
+     META-INF/developer.crt 三件且均非空——fnpack 官方签名产物三件套，
+     --nosign 包没有，官方开发者平台拒收未签名包（ADR-0009）
 """
 from __future__ import annotations
 
@@ -64,6 +69,9 @@ def main() -> int:
     ap.add_argument("--version", required=True)
     ap.add_argument("--platform", default="all", choices=["all"],
                     help="单包双二进制形态固定为 all（默认）")
+    ap.add_argument("--require-signature", action="store_true",
+                    help="校验官方签名三件套（META-INF/signature.json / checksums.json / "
+                         "developer.crt 均存在且非空）；本地未签名构建不加此开关")
     args = ap.parse_args()
 
     ok = True
@@ -128,6 +136,22 @@ def main() -> int:
     bad = [f"{m.name}={oct(m.mode & 0o777)}" for m in outer.getmembers()
            if m.name.startswith("cmd/") and m.isfile() and (m.mode & 0o777) != 0o755]
     check("cmd/* 均为 0755", not bad, str(bad[:3]))
+
+    # 9) 官方签名三件套：只在外层 tar 上查（fnpack 把 META-INF/ 写在 fpk 外层，
+    #    与 manifest/app.tgz 同级）。仅 CI 发布包启用；未启用时跳过，行为不变。
+    if args.require_signature:
+        SIGNATURE_FILES = (
+            "META-INF/signature.json",
+            "META-INF/checksums.json",
+            "META-INF/developer.crt",
+        )
+        for sig in SIGNATURE_FILES:
+            if sig in names:
+                sig_size = len(outer.extractfile(sig).read())
+                check(f"签名件 {sig} 存在且非空", sig_size > 0, f"({sig_size} bytes)")
+            else:
+                check(f"签名件 {sig} 存在且非空", False,
+                      "(缺失——fpk 未签名（--nosign）或签名未写入 META-INF/)")
 
     # 7) 内层 app.tgz：双二进制存在 + 0755 + ELF 架构校验 + www 资源进包
     try:
