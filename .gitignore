@@ -10,6 +10,9 @@ web/dist/
 .dev-data/
 .workbuddy/
 
+# 开发者签名私钥与 CSR（绝不入库、绝不入包）
+.signing/
+
 # 本地产物与验证证据（Release 资产由 CI 生成，不入库）
 dist/*.fpk
 .design/chrome-*/
