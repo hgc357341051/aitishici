@@ -22,3 +22,6 @@ app.pid
 app.sock
 users/
 .DS_Store
+
+# CI 诊断临时日志
+.ci-log*.txt
