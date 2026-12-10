@@ -7,23 +7,39 @@ GATEWAY_PREFIX="${GATEWAY_PREFIX:-/app/prompt-enhancer}"
 SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 
 report_failure() {
-  printf '%s cmd/main: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "${TRIM_TEMP_LOGFILE:-$LOG_FILE}" 2>/dev/null || true
+  ts="$(date '+%Y-%m-%dT%H:%M:%S%z')"
+  [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s cmd/main: %s\n' "$ts" "$1" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+  printf '%s cmd/main: %s\n' "$ts" "$1" >> "$LOG_FILE" 2>/dev/null || true
   printf '%s\n' "$1" >&2
 }
 
 # 包内含 amd64/arm64 双二进制，启动时解析当前设备架构对应二进制的完整路径。
-# 检测优先级：官方环境变量 TRIM_SYS_ARCH 优先（developer.fnnas.com 环境变量文档确认存在，
-# 但取值枚举未公开，candidate 放宽覆盖 x86_64/amd64 与 aarch64/arm64），uname -m 兜底；
-# 两者都拿不到或值不认识一律 fail loud：此处直接 report_failure 带 raw 原始值并 return 1，
-# start() 里只 return 1。绝不静默回落到某一个二进制。stop/status 不依赖本函数。
-resolve_app_bin() {
-  raw="${TRIM_SYS_ARCH:-}"
-  [ -z "$raw" ] && raw="$(uname -m)"
-  case "$raw" in
-    x86_64|amd64) printf '%s\n' "${TRIM_APPDEST}/server/prompt-enhancer-amd64" ;;
-    aarch64|arm64) printf '%s\n' "${TRIM_APPDEST}/server/prompt-enhancer-arm64" ;;
-    *) report_failure "启动失败: 不支持的 CPU 架构: ${raw:-空}（TRIM_SYS_ARCH=${TRIM_SYS_ARCH:-空}）"; return 1 ;;
+# 检测优先级：官方环境变量 TRIM_SYS_ARCH 优先（取值枚举官方未公开；
+# 2026-12-10 v0.3.1 装机实测：x86_64 内核真机注入值为 x86，见
+# /var/log/apps/prompt-enhancer.log），小写归一化后不认识再以 uname -m 兜底；
+# 两个来源都识别不了才 fail loud：report_failure 带两个原始值并 return 1，
+# start() 里只 return 1，脚本级 exit $? 传导退出码。绝不静默回落到某一个二进制。
+# stop/status 不依赖本函数。
+match_arch() {
+  v="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "$v" in
+    x86|x86_64|amd64) printf '%s\n' amd64 ;;
+    aarch64|arm64) printf '%s\n' arm64 ;;
   esac
+}
+
+resolve_app_bin() {
+  raw_env="${TRIM_SYS_ARCH:-}"
+  kind="$(match_arch "$raw_env")"
+  if [ -z "$kind" ]; then
+    raw_kernel="$(uname -m)"
+    kind="$(match_arch "$raw_kernel")"
+    if [ -z "$kind" ]; then
+      report_failure "启动失败: 无法识别 CPU 架构（TRIM_SYS_ARCH=${raw_env:-空} / uname=${raw_kernel:-空}）"
+      return 1
+    fi
+  fi
+  printf '%s\n' "${TRIM_APPDEST}/server/prompt-enhancer-${kind}"
 }
 
 alive() {
@@ -46,6 +62,9 @@ start() {
     report_failure "启动失败: $APP_BIN 不存在或不可执行"
     return 1
   fi
+  printf '%s start: TRIM_SYS_ARCH=%s uname=%s bin=%s\n' \
+    "$(date '+%Y-%m-%dT%H:%M:%S%z')" "${TRIM_SYS_ARCH:-空}" "$(uname -m)" "$APP_BIN" \
+    >> "$LOG_FILE" 2>/dev/null || true
   if [ -z "$DATA_DIR" ]; then
     report_failure "启动失败: TRIM_DATA_SHARE_PATHS 为空，DATA_DIR 无法解析"
     return 1

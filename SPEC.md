@@ -35,7 +35,7 @@
 
 1. **开放 API 后端调用细节**：快照仅包含 `/api/calling` 的索引与更新日志引用，**不含正文**。团队提供的 `trim_open_gateway_apiscope.socket` 与 `TRIM_API_TOKEN` 用法未在本快照内逐字核实 → 本文按最小必要原则**不声明 api-scope、不调用该 Socket**（见 §8.7）。若后续版本需要读平台配置，先取回 `/api/calling` 正文再设计。
 2. **系统 keyring / 密钥服务**：fnOS 文档未公开任何可供应用调用的 keyring 接口 → **判定不可用**，不设计依赖它的方案（见 §3.4）。
-3. **`TRIM_SYS_ARCH` 的取值枚举**：文档只给出变量名，未列出返回值字符串。v0.3.0（ADR-0008）起改为单包双架构：启动脚本以 `TRIM_SYS_ARCH` 优先、`uname -m` 兜底，候选值放宽为 `x86_64/amd64` 与 `aarch64/arm64` 两种，未知值大声失败；装机实测真实返回值后回填此处（见 §3.3 与 ADR-0008）。
+3. **`TRIM_SYS_ARCH` 的取值枚举**：文档只给出变量名，未列出返回值字符串。v0.3.0（ADR-0008）起改为单包双架构：启动脚本以 `TRIM_SYS_ARCH` 优先（小写归一化匹配）、`uname -m` 兜底。**装机实测已回填（2026-12-10，v0.3.1 事故，证据 `/var/log/apps/prompt-enhancer.log`）：x86_64 内核真机注入值为 `x86`**——v0.3.1 因 case 未含 `x86` 触发 fail loud 而启用失败；v0.3.2 候选值修正为 `x86/x86_64/amd64` 与 `aarch64/arm64`，`TRIM_SYS_ARCH` 不认识时自动落 `uname -m` 兜底，双源都未知才大声失败（报错带两个原始值）。ARM 设备注入值仍待装机实测（`uname -m` 兜底已覆盖 `aarch64/arm64`）（见 §3.3 与 ADR-0008）。
 4. **data-share 目录的 POSIX 权限是否生效**：文档明确该目录使用 Windows ACL 而非 POSIX ACL → `chmod 0600` 只能作为纵深防御的一层，**不能作为唯一访问控制边界**（见 §3.4、§9.2）。
 5. **流式请求经统一网关的逐块行为**：文档只说 WS 可复用前缀，未说明 SSE 长连接的具体缓冲策略 → MVP 同时提供 SSE 与非流式接口，端到端验证时实测 SSE；若网关缓冲导致不可用，前端自动回退轮询非流式接口（见 §9.4）。
 6. **manifest `desc` 是否渲染 HTML / data URI 图片、以及 `desc` 长度上限**：文档只写「必要时可以使用 HTML 内容」，**未说明是否渲染 `<img src='data:...'>`、未给出长度上限、未说明 `;`/`=` 的解析规则**。v2.0 把 16331 字符的 WebP data URI 内联进 `desc`（见 §15.4），必须装机实测；不渲染时保留文字兜底与应用内「关于」页。
@@ -112,6 +112,7 @@
 | A3 | Node.js + `install_dep_apps=nodejs_v22`，纯 JS 包 `platform=all` | 与官方 Native 案例一致；无需交叉编译 | 依赖平台 Node 运行时版本；SSE/并发能力弱于 Go；已被团队骨架决策排除 | 否（骨架已定 Go） |
 
 > **v0.3.0 变更（ADR-0008）**：产品方拍板单包双架构，A1→A2。`cmd/main` 按 `TRIM_SYS_ARCH` 优先、`uname -m` 兜底选二进制，未知架构 fail loud；CI 校验两个 ELF 的 `e_machine`（62=X86_64 / 183=AARCH64）防编译配错。若审核拒绝 all 包，回退恢复 A1。
+> **v0.3.2 加固（装机实测）**：`TRIM_SYS_ARCH` 真机实测为 `x86`（x86_64 内核），匹配列表加入 `x86` 并对取值做小写归一化；`TRIM_SYS_ARCH` 不认识时自动落 `uname -m` 兜底，双源都识别不了才 fail loud（报错同时带两个原始值）；`report_failure` 双写系统临时日志与 `app.log`，启动时向 `app.log` 写一行架构观测记录（原始值/兜底值/所选二进制路径）。
 
 评分（学习成本/生态/部署/扩展/团队熟悉度，权重高/高/高/低/高）：A1 5/4/5/3/5，A2 4/4/3/4/4，A3 5/5/4/3/3。
 
@@ -146,14 +147,14 @@
 
 ### 3.3 Go 架构打包：确切结论
 
-**结论（v0.3.0，ADR-0008 推翻双包）：打一个 `.fpk`，manifest `platform=all`；包内 `app/server/` 同时放 `prompt-enhancer-amd64` 与 `prompt-enhancer-arm64` 两个静态 ELF，`cmd/main` 启动时按 `TRIM_SYS_ARCH`（优先）/`uname -m`（兜底）选择，未知架构 fail loud。官方依据：FAQ「必要时分别提供对应产物，并在运行时选择」；审核放行需装机实测，被拒回退双包。**
+**结论（v0.3.0，ADR-0008 推翻双包；v0.3.2 实测加固）：打一个 `.fpk`，manifest `platform=all`；包内 `app/server/` 同时放 `prompt-enhancer-amd64` 与 `prompt-enhancer-arm64` 两个静态 ELF，`cmd/main` 启动时按 `TRIM_SYS_ARCH`（优先，小写归一化，实测含 `x86`）/`uname -m`（兜底）选择，双源都未知才 fail loud。官方依据：FAQ「必要时分别提供对应产物，并在运行时选择」；审核放行需装机实测，被拒回退双包。**
 
 构建命令（Makefile / CI）：
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o package/app/server/prompt-enhancer-amd64 ./server/cmd/prompt-enhancer
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o package/app/server/prompt-enhancer-arm64 ./server/cmd/prompt-enhancer
-# manifest platform=all，fnpack build --nosign → prompt-enhancer-all-<version>.fpk（单包双架构，ADR-0008）
+# manifest platform=all，fnpack build --key/--cert（官方签名，ADR-0009）→ prompt-enhancer-all-<version>.fpk（单包双架构，ADR-0008）
 ```
 
 必须写进规格的坑：
@@ -973,6 +974,7 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 |---|---|---|---|
 | v1.0 | 2026-12-09 | Phase 1 架构定案：双包 Go 静态分发、双 Provider、AES-GCM 密钥、网关 uid 隔离、不声明 api-scope | 高见远 |
 | v1.3.0 | 2026-12-10 | ADR-0008：推翻双包决策，改单包双架构（platform=all + 双 ELF + 运行时选择）；版本升 0.3.0 | 产品方拍板 / 架构评审 |
+| v1.3.1 | 2026-12-10 | ADR-0008 装机实测更新：TRIM_SYS_ARCH=x86 实锤回填（§0.2 第 3 条）、uname 兜底 + 双源 fail loud、report_failure 双写 app.log、启动观测行；门禁 AB 判据同步；版本升 0.3.2 | 装机实测 / 高见远 |
 | v1.1 | 2026-12-09 | 按设计师提案锁定图标库（lucide 内联 SVG 16/20/24）与 token 唯一来源（DESIGN.md 顶部 YAML、强调色 #2b67b6、字重上限 500、dark 走 prefers-color-scheme）；新增 §3.9、修订 §3.2/§4.2/§8.8 |
 | v1.1.1 | 2026-12-09 | 确认 `web/src/styles/tokens.css` 已由设计师导出（light/dark + reduced-motion，80 处 var）；§3.9 与 §4.1 标明前端只 import、不手抄 | 高见远 |
 | v1.1.2 | 2026-12-09 | 修正本地门禁 G08：白名单由专家包默认 RemixIcon 改为 `lucide-vue-next`，移除 RemixIcon 合法值（否则等于允许混用第二套图标库）。理由：Team P0 + 本文 §3.9 锁定 lucide 内联 SVG；**改门禁配置不改前端代码**。新增 `gates.config.json` 将扫描源设为 `web`/`server`（默认源不含 `web/`，导致 G08 看不到前端文件）；扫描范围修正后另暴露 G13/G16/G19 三条前端真实问题，已转前端处理，不通过放宽门禁掩盖 | 高见远 |

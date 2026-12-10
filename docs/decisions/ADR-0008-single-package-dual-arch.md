@@ -36,3 +36,9 @@ ADR-0001 决定 x86 与 arm 分别打两个 `.fpk`，依据是当时对 `platfor
 | 维持双包（ADR-0001） | 产品方明确要求单包；发布物多、用户易装错 |
 | manifest 只标 x86（主推 x86 包） | ARM 设备将无法在应用中心安装，等同放弃 ARM |
 | 安装时（install_init）按架构删掉另一份二进制 | 增加安装失败面；磁盘占用差异仅 ~7MB，不值得引入安装期风险 |
+
+## v0.3.2 装机实测更新（2026-12-10）
+
+- **TRIM_SYS_ARCH 实锤**：x86_64 内核真机注入值为 `x86`（非 x86_64/amd64）。v0.3.1 因 case 未含 `x86` 触发 fail loud，应用启用失败——本 ADR 预留的「取值枚举未公开」残余风险落地。证据：`/var/log/apps/prompt-enhancer.log`「启动失败: 不支持的 CPU 架构: x86（TRIM_SYS_ARCH=x86）」。
+- **加固（v0.3.2）**：`match_arch` 小写归一化匹配（`x86|x86_64|amd64` → amd64；`aarch64|arm64` → arm64）；`TRIM_SYS_ARCH` 不认识自动落 `uname -m` 兜底；双源都识别不了才 fail loud（报错带两个原始值）。`report_failure` 双写系统临时日志与 `app.log`，启动时向 `app.log` 写一行架构观测记录。ARM 设备注入值仍待实测，uname 兜底已覆盖。
+- **装机目录布局实测**：`/var/apps/<appname>/` 为元数据目录，`TRIM_APPDEST` → `target` 符号链接（`/vol1/@appcenter/<appname>`），`TRIM_PKGVAR` → `var`（`/vol1/@appdata/<appname>`），系统级日志在 `/var/log/apps/<appname>.log` 与 journalctl（TRIMEVENT）。
