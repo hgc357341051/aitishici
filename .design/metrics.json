@@ -1,0 +1,17 @@
+{
+  "approx": true,
+  "source": "static-estimate（未渲染，低置信）",
+  "margins": {
+    "left": 16,
+    "right": 16
+  },
+  "blankGaps": [
+    8
+  ],
+  "emptyScreens": 0,
+  "colourShare": 0.17,
+  "headlineLines": 1,
+  "motionElements": 0,
+  "lopsided": 0,
+  "untitledSections": 0
+}

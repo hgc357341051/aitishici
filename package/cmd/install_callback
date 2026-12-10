@@ -1,0 +1,17 @@
+#!/bin/sh
+# 安装回调：只初始化数据目录与 schema_version，不做架构选择（见 ADR-0001）。
+set -eu
+DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+if [ -z "$DATA_DIR" ]; then
+  printf 'install_callback 失败: TRIM_DATA_SHARE_PATHS 为空\n' >&2
+  exit 1
+fi
+mkdir -p "$DATA_DIR/users"
+chmod 0700 "$DATA_DIR"
+if [ ! -f "$DATA_DIR/schema_version.json" ]; then
+  tmp="$DATA_DIR/.schema_version.install.$$"
+  printf '{"version":1}\n' > "$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$DATA_DIR/schema_version.json"
+fi
+exit 0

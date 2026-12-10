@@ -1,0 +1,42 @@
+#!/bin/sh
+# 升级回调：幂等清理陈旧 PID/Socket，再执行版本迁移。
+set -eu
+DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+APP_BIN="${TRIM_APPDEST}/server/prompt-enhancer"
+
+if [ -z "$DATA_DIR" ]; then
+  printf 'upgrade_callback 失败: TRIM_DATA_SHARE_PATHS 为空\n' >&2
+  exit 1
+fi
+mkdir -p "$DATA_DIR/users"
+chmod 0700 "$DATA_DIR"
+if [ ! -f "$DATA_DIR/schema_version.json" ]; then
+  tmp="$DATA_DIR/.schema_version.upgrade.$$"
+  printf '{"version":1}\n' > "$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$DATA_DIR/schema_version.json"
+fi
+
+running=0
+if [ -f "$PID_FILE" ]; then
+  pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    running=1
+  else
+    rm -f -- "$PID_FILE"
+  fi
+fi
+if [ "$running" -eq 0 ] && [ -e "$SOCKET_PATH" ]; then
+  if [ -L "$SOCKET_PATH" ]; then
+    printf 'upgrade_callback 失败: app.sock 是符号链接，拒绝删除\n' >&2
+    exit 1
+  fi
+  rm -f -- "$SOCKET_PATH"
+fi
+
+if [ -x "$APP_BIN" ]; then
+  "$APP_BIN" --migrate --data-dir "$DATA_DIR"
+fi
+exit 0

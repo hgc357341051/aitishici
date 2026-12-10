@@ -1,0 +1,930 @@
+openapi: 3.0.3
+info:
+  title: fnOS ai提示词增强器 API
+  version: 1.2.0
+  description: |
+    前后端唯一接口契约（v2.1 增量，HTTP 路径仍为 /api/v1）。
+    部署在统一网关 /app/prompt-enhancer 下。
+    所有 /api/v1/* 路径同时注册在网关前缀下：/app/prompt-enhancer/api/v1/*。
+    身份来自网关 Header X-Trim-Userid，客户端自称 uid 一律忽略。
+    v1.1 增量：新增 scenes 资源、扩展 ModelWrite/Capabilities（见 SPEC §15）。
+    v2.1 增量：新增 /api/v1/generate/scene 与 /api/v1/generate/rules 两个 AI 辅助生成端点、
+    新增错误码 42209，并解除工作规则 rules 的格式限制（见 SPEC §16）。
+    已有 v1/v2 字段名、类型、语义与错误码一律不变。
+servers:
+  - url: /app/prompt-enhancer
+    description: fnOS 统一网关
+  - url: http://localhost:8080
+    description: 本地开发直连
+
+tags:
+  - name: health
+  - name: models
+  - name: scenes
+    description: 场景与模板（v2.0 新增，按 uid 隔离）
+  - name: generate
+    description: AI 辅助生成（v2.1 新增，调用用户所选模型，消耗额度，不可重试）
+  - name: enhance
+  - name: sessions
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [health]
+      summary: 启动就绪探针（cmd/main 调用，无需鉴权）
+      operationId: health
+      responses:
+        '200':
+          description: 就绪
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHealth'
+
+  /api/v1/models:
+    get:
+      tags: [models]
+      summary: 模型列表（API Key 仅掩码）
+      operationId: listModels
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Model'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [models]
+      summary: 新增模型（name 在用户内唯一）
+      operationId: createModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelWrite'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Model'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ModelId'
+    patch:
+      tags: [models]
+      summary: 部分更新模型（api_key 省略=保持，空串=清空）
+      operationId: updateModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelWrite'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Model'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [models]
+      summary: 删除模型
+      operationId: deleteModel
+      responses:
+        '204':
+          description: 已删除
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/test:
+    post:
+      tags: [models]
+      summary: 测试连接（上游失败仍返回 200，结果在 ok 字段）
+      operationId: testModel
+      requestBody:
+        required: true
+        description: 传 model_id 使用已存配置；或传内联字段测试尚未保存的配置。
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestConnectionRequest'
+      responses:
+        '200':
+          description: 测试结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/TestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/scenes:
+    get:
+      tags: [scenes]
+      summary: 场景与模板列表（按当前 uid 隔离；不分页）
+      operationId: listScenes
+      description: |
+        fallback=true 表示 scenes.json 缺失/为空/损坏或工作规则为空，服务端已回落到内置默认规则集；
+        此时增强请求仍可用（等价于内置 general/general 组合），不返回 42207。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SceneList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [scenes]
+      summary: 新增场景/任务组合（可自定义工作规则）
+      operationId: createScene
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SceneWrite'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Scene'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/SceneConflict'
+        '422':
+          $ref: '#/components/responses/InvalidRules'
+
+  /api/v1/scenes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SceneId'
+    get:
+      tags: [scenes]
+      summary: 场景/任务组合详情
+      operationId: getScene
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Scene'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [scenes]
+      summary: 部分更新场景/任务组合（工作规则可改；内置项同样可改可删）
+      operationId: updateScene
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SceneWrite'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Scene'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/SceneConflict'
+        '422':
+          $ref: '#/components/responses/InvalidRules'
+    delete:
+      tags: [scenes]
+      summary: 删除场景/任务组合（可删内置项；删光后由兜底规则集接管）
+      operationId: deleteScene
+      responses:
+        '204':
+          description: 已删除
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/generate/scene:
+    post:
+      tags: [generate]
+      summary: AI 辅助生成场景/任务组合（v2.1，消耗用户模型额度，零自动重试）
+      operationId: generateScene
+      description: |
+        让所选模型按 description 生成一个完整的 scene/task 组合，结果回填表单供用户查看/编辑，
+        服务端不落盘、不建组合；用户确认后再调 POST /api/v1/scenes 保存。
+        服务端要求模型只输出一个严格 JSON 对象，剥掉 markdown 代码块围栏后解析，逐字段校验：
+        scene_key/task_type 匹配 ^[a-z][a-z0-9_]{1,63}$，两个 label 1..30 字符，rules 为任意字符串。
+        任何字段缺失、类型错误、格式不符或解析失败一律 42209，禁止静默兜底或编造字段。
+        模型输出不定：生成结果不保证可用，用户可编辑后再保存。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateSceneRequest'
+      responses:
+        '200':
+          description: 生成成功（未落盘）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/GenerateSceneResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 模型不存在 code=40401
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvelopeBase'}
+        '422':
+          $ref: '#/components/responses/GenerateFailure'
+        '504':
+          description: 上游超时 code=50401
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvelopeBase'}
+
+  /api/v1/generate/rules:
+    post:
+      tags: [generate]
+      summary: AI 辅助生成增强器工作规则（v2.1，纯文本原样返回，消耗额度，零自动重试）
+      operationId: generateRules
+      description: |
+        让所选模型按 description 生成增强器工作规则。生成 prompt 明确：
+        不套六要素、不预设格式、内容完全由用户描述决定。
+        服务端对模型输出不做格式改写、不加标题、不套模板、不截断语义，原样放入 data.rules 返回。
+        调用方拿到的 rules 可直接填入场景表单的 rules 字段，格式完全由模型与用户描述决定。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateRulesRequest'
+      responses:
+        '200':
+          description: 生成成功（未落盘）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/GenerateRulesResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 模型不存在 code=40401
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvelopeBase'}
+        '422':
+          $ref: '#/components/responses/GenerateFailure'
+        '504':
+          description: 上游超时 code=50401
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvelopeBase'}
+
+  /api/v1/enhance:
+    post:
+      tags: [enhance]
+      summary: 非流式提示词增强（不可重试，会产生用户模型费用）
+      operationId: enhance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnhanceRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/EnhanceResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/EnhanceFailure'
+        '504':
+          description: 上游超时 code=50401
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/enhance/stream:
+    post:
+      tags: [enhance]
+      summary: SSE 流式提示词增强（事件见 components/schemas/StreamEvent）
+      operationId: enhanceStream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnhanceRequest'
+      responses:
+        '200':
+          description: SSE 事件流，结束标记 data: [DONE]
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: 'data: {"type":"delta","text":"## ① 输入信息\n"}'
+        '422':
+          $ref: '#/components/responses/EnhanceFailure'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/sessions:
+    get:
+      tags: [sessions]
+      summary: 会话列表（按当前 uid 隔离，分页）
+      operationId: listSessions
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SessionPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/sessions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [sessions]
+      summary: 会话详情（不属于当前 uid 返回 404）
+      operationId: getSession
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Session'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [sessions]
+      summary: 删除会话（不可恢复）
+      operationId: deleteSession
+      responses:
+        '204':
+          description: 已删除
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  parameters:
+    ModelId:
+      name: id
+      in: path
+      required: true
+      description: 模型 UUID
+      schema: {type: string, format: uuid}
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: 会话 UUID
+      schema: {type: string, format: uuid}
+    SceneId:
+      name: id
+      in: path
+      required: true
+      description: 场景/任务组合 UUID
+      schema: {type: string, format: uuid}
+
+  responses:
+    BadRequest:
+      description: 参数错误 code=40001，字段名在 message 中
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    Unauthorized:
+      description: 缺失或非法 X-Trim-Userid code=40102
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    NotFound:
+      description: 资源不存在或不属于当前用户 code=40401
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    Conflict:
+      description: 同名模型已存在 code=40901
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    SceneConflict:
+      description: 场景/任务组合 (scene_key, task_type) 在 uid 内已存在 code=40902
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    InvalidRules:
+      description: |
+        工作规则非法 code=42208（v2.1 解禁后仅剩资源与标识校验）：超过 8000 字符 /
+        scene_key 或 task_type 不符合 ^[a-z][a-z0-9_]{1,63}$ / label 为空或超长。
+        v2.1 起 rules 内容不再受限：含六节标题字面量或 {{ 不再是 42208（见 SPEC §16）。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    GenerateFailure:
+      description: |
+        AI 辅助生成失败：描述非法 code=40001（400）；未选模型 code=42205；
+        模型不存在 code=40401（404）；上游类 42201..42204；上游超时 code=50401（504）；
+        生成结果不符合要求 code=42209——模型输出无法解析为严格 JSON 或字段校验不过。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+    EnhanceFailure:
+      description: |
+        上游失败 code=42201..42206；场景/任务组合不存在或已被删除 code=42207（v2.0 起动态校验）
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EnvelopeBase'}
+
+  schemas:
+    EnvelopeBase:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+          description: 0=成功；非0见 SPEC.md §6.4
+          example: 0
+        message:
+          type: string
+          example: ''
+
+    EnvelopeHealth:
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeBase'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                status: {type: string, example: ok}
+
+    Capabilities:
+      type: object
+      description: |
+        模型能力标记（v2.0 增量）。五个 UI 勾选项：tools / images / thinking /
+        custom_protocol / responses_api。multimodal 为 v1 保留字段，UI 不新增第 6 项。
+        新增的 thinking / custom_protocol 仅存储、不驱动上游请求参数（SPEC §15.2）。
+        responses_api 保持 v1 语义：为 true 时 Provider 改走 /responses 分支，各供应商差异未公开需实测。
+      properties:
+        tools: {type: boolean, default: false}
+        images: {type: boolean, default: false}
+        multimodal: {type: boolean, default: false, description: v1 保留字段，UI 不展示}
+        thinking: {type: boolean, default: false, description: 思考模式；仅存储，不驱动请求}
+        custom_protocol: {type: boolean, default: false, description: 自定义协议；仅存储，不驱动请求}
+        responses_api:
+          type: boolean
+          default: false
+          description: 使用 OpenAI Responses API 分支；文档未公开各供应商差异，需实测
+
+    CipherValue:
+      type: object
+      description: AES-256-GCM 密文结构，前端永不接收此字段
+      properties:
+        alg: {type: string, enum: [aes-256-gcm]}
+        nonce: {type: string, description: base64, 12 bytes}
+        ciphertext: {type: string, description: base64}
+
+    ModelWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: 用户内唯一
+        protocol:
+          type: string
+          enum: [openai_compatible, anthropic]
+          default: openai_compatible
+        base_url:
+          type: string
+          format: uri
+          description: 仅 http/https；不跟随重定向；例 https://api.deepseek.com/v1
+        api_key:
+          type: string
+          description: |
+            只写字段，绝不回传。PATCH 时省略=保持原值，空字符串=清空。
+        model_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: gpt-4o
+          description: 输入模型参数值，例如 gpt-4o 或 openai/gpt-4o（UI 占位文案）
+        capabilities:
+          $ref: '#/components/schemas/Capabilities'
+        custom_headers:
+          type: object
+          description: 最多10项；header名匹配 ^[A-Za-z0-9-]+$；禁止 Authorization/Host/Content-Length
+          additionalProperties: {type: string}
+        max_input_tokens:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 262144
+          default: null
+          description: |
+            输入上下文档位（32K/64K/128K/256K = 32768/65536/131072/262144）。
+            0 或 null 表示「使用提供商默认值」。前端限制档位，后端只校验 0..262144 范围。
+            **仅存储，不参与 Provider 请求**（SPEC §15.2 / D3）。
+        max_output_tokens:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 65536
+          default: null
+          description: |
+            输出档位（8K/16K/32K/64K = 8192/16384/32768/65536）。
+            0 或 null 表示「使用提供商默认值」。前端限制档位，后端只校验 0..65536 范围。
+            **仅存储，不参与 Provider 请求；max_tokens 仍由服务端模板固定 4096**（SPEC §15.2 / D3）。
+        timeout_ms:
+          type: integer
+          minimum: 1000
+          maximum: 120000
+          default: 30000
+
+    Model:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        protocol: {type: string, enum: [openai_compatible, anthropic]}
+        base_url: {type: string}
+        api_key_masked:
+          type: string
+          description: 形如 sk-****abcd；解密失败时为 '[密钥需重新录入]'
+          example: 'sk-****abcd'
+        model_name: {type: string}
+        capabilities: {$ref: '#/components/schemas/Capabilities'}
+        custom_headers: {type: object, additionalProperties: {type: string}}
+        max_input_tokens: {type: integer, nullable: true, description: 0/null=使用提供商默认值；仅存储}
+        max_output_tokens: {type: integer, nullable: true, description: 0/null=使用提供商默认值；仅存储}
+        timeout_ms: {type: integer}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    TestConnectionRequest:
+      type: object
+      description: model_id 与内联配置二选一；内联时必填 protocol/base_url/api_key/model_name
+      properties:
+        model_id: {type: string, format: uuid}
+        protocol: {type: string, enum: [openai_compatible, anthropic]}
+        base_url: {type: string}
+        api_key: {type: string}
+        model_name: {type: string}
+        custom_headers: {type: object, additionalProperties: {type: string}}
+        capabilities: {$ref: '#/components/schemas/Capabilities'}
+        max_input_tokens: {type: integer, nullable: true}
+        max_output_tokens: {type: integer, nullable: true}
+        timeout_ms: {type: integer}
+
+    TestResult:
+      type: object
+      properties:
+        ok: {type: boolean}
+        latency_ms: {type: integer, description: 成功时的往返毫秒数}
+        reason:
+          type: string
+          enum: [timeout, auth, rate_limit, upstream, invalid_response, invalid_config]
+        message:
+          type: string
+          description: 安全摘要，不含 Key 与上游原始正文
+
+    EnhanceRequest:
+      type: object
+      required: [input, scene, task_type, model_id]
+      properties:
+        input:
+          type: string
+          minLength: 1
+          maxLength: 8000
+          description: 用户一句模糊需求
+        scene:
+          type: string
+          description: |
+            v2.0 起取值来自 GET /api/v1/scenes 的 scene_key（动态，可增删）；
+            v1 的 development / general 仍有效（前提是该组合未被用户删除）。
+            字段类型/必填性不变，仅把写死枚举放宽为存储动态校验（非破坏性）。
+        task_type:
+          type: string
+          description: |
+            v2.0 起取值来自 GET /api/v1/scenes 的 task_type（动态，可增删）；
+            v1 的 7 类仍有效（前提是该组合未被用户删除）。
+            组合不存在或已被删除返回 42207。
+        model_id: {type: string, format: uuid}
+        stream: {type: boolean, default: false}
+
+    Scene:
+      type: object
+      description: |
+        场景/任务组合。落盘在 <DATA_DIR>/users/u_<uid>/scenes.json（0600，原子替换+文件锁）。
+        is_builtin=true 只表示「由首次初始化种子写入」，不具特权：用户可改、可删。
+      properties:
+        id: {type: string, format: uuid}
+        scene_key:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,63}$'
+          example: development
+        scene_label: {type: string, minLength: 1, maxLength: 30, example: 开发}
+        task_type:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,63}$'
+          example: code_review
+        task_label: {type: string, minLength: 1, maxLength: 30, example: 代码审查}
+        rules:
+          type: string
+          maxLength: 8000
+          description: |
+            可编辑「工作规则」正文。**v2.1 解禁**：内容格式完全不限，允许含六节标题字面量
+            与 '{{' 字符；服务端只做一次 strings.NewReplacer 纯文本注入，不改写骨架、
+            不做二次模板展开、不加标题、不套模板（SPEC §16）。8000 仅为资源上限（超长 42208）。
+            空字符串或全空白 → 服务端回落到内置默认规则集，不报 42207。
+        is_builtin: {type: boolean, description: 只读字段，由服务端在首次种子写入时置 true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    SceneWrite:
+      type: object
+      description: POST 必填 scene_key/task_type/scene_label/task_label；PATCH 全字段可选。is_builtin 只读，客户端传入被忽略。
+      properties:
+        scene_key: {type: string, pattern: '^[a-z][a-z0-9_]{1,63}$'}
+        scene_label: {type: string, minLength: 1, maxLength: 30}
+        task_type: {type: string, pattern: '^[a-z][a-z0-9_]{1,63}$'}
+        task_label: {type: string, minLength: 1, maxLength: 30}
+        rules:
+          type: string
+          maxLength: 8000
+          description: 内容格式不限（v2.1 解禁）；空串=回落内置默认规则集
+
+    SceneList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Scene'}
+        fallback:
+          type: boolean
+          description: |
+            true = 内置默认规则集兜底生效（文件缺失/为空/损坏，或全部 rules 为空）。
+            此时 items 可为空数组，但增强请求仍可用（等价于内置 general/general）。
+
+    Elements:
+      type: object
+      description: 从增强结果按六个标题切分；切分失败时各字段为空串但 enhanced 原样返回
+      properties:
+        input_info: {type: string}
+        goal: {type: string}
+        context: {type: string}
+        constraints: {type: string}
+        output_structure: {type: string}
+        acceptance: {type: string}
+
+    Usage:
+      type: object
+      properties:
+        prompt_tokens: {type: integer}
+        completion_tokens: {type: integer}
+
+    EnhanceResult:
+      type: object
+      properties:
+        id: {type: string, format: uuid, description: 会话ID}
+        enhanced: {type: string, description: 完整六要素 Markdown}
+        elements: {$ref: '#/components/schemas/Elements'}
+        usage: {$ref: '#/components/schemas/Usage'}
+        created_at: {type: string, format: date-time}
+
+    StreamEvent:
+      type: object
+      description: SSE data 载荷。finish 前可有任意多个 delta；以 data: [DONE] 收尾。
+      properties:
+        type:
+          type: string
+          enum: [delta, done, error]
+        text: {type: string, description: type=delta 时的增量文本}
+        id: {type: string, description: type=done 时的会话ID}
+        elements: {$ref: '#/components/schemas/Elements'}
+        usage: {$ref: '#/components/schemas/Usage'}
+        created_at: {type: string, format: date-time}
+        code: {type: integer, description: type=error 时的错误码}
+        message: {type: string, description: type=error 时的安全摘要}
+
+    Session:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        uid: {type: string, description: 来自网关，前端忽略}
+        scene:
+          type: string
+          description: 原始 scene_key 字符串，永不回填/改写
+        task_type:
+          type: string
+          description: 原始 task_type 字符串，永不回填/改写
+        model_id: {type: string}
+        model_name: {type: string}
+        input: {type: string}
+        enhanced: {type: string}
+        elements: {$ref: '#/components/schemas/Elements'}
+        usage: {$ref: '#/components/schemas/Usage'}
+        created_at: {type: string, format: date-time}
+
+    SessionSummary:
+      type: object
+      description: |
+        scene / task_type 是写入时的原始标识字符串。当对应组合已被用户删除时，
+        前端必须原样展示该标识（不翻译、不报错、不丢原文、不隐藏该条历史）。
+      properties:
+        id: {type: string, format: uuid}
+        scene: {type: string, description: 原始 scene_key；已删除时原样展示}
+        task_type: {type: string, description: 原始 task_type；已删除时原样展示}
+        preview: {type: string, description: 前60字}
+        created_at: {type: string, format: date-time}
+
+    SessionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SessionSummary'}
+        total: {type: integer}
+        page: {type: integer}
+        limit: {type: integer}
+        hasMore: {type: boolean}
+
+    GenerateSceneRequest:
+      type: object
+      required: [description, model_id]
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: 用户对想要场景/任务的自然语言描述；空串或超长 → 40001
+        model_id: {type: string, format: uuid, description: 用户已有的模型 id；不存在 → 40401}
+
+    GenerateSceneResult:
+      type: object
+      description: 模型输出的场景/任务组合，未落盘；供表单回填，用户可编辑后再保存
+      properties:
+        scene_key: {type: string, pattern: '^[a-z][a-z0-9_]{1,63}$'}
+        scene_label: {type: string, minLength: 1, maxLength: 30}
+        task_type: {type: string, pattern: '^[a-z][a-z0-9_]{1,63}$'}
+        task_label: {type: string, minLength: 1, maxLength: 30}
+        rules:
+          type: string
+          description: 服务端原样回填模型生成的工作规则文本，不预设格式、不改写、不截断语义
+
+    GenerateRulesRequest:
+      type: object
+      required: [description, model_id]
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: 用户描述希望增强器遵循的工作规则；空串或超长 → 40001
+        model_id: {type: string, format: uuid, description: 用户已有的模型 id；不存在 → 40401}
+        scene_key:
+          type: string
+          maxLength: 64
+          description: 可选上下文，当前场景标识
+        task_type:
+          type: string
+          maxLength: 64
+          description: 可选上下文，当前任务类型标识
+        scene_label: {type: string, maxLength: 30, description: 可选上下文，当前场景显示名}
+        task_label: {type: string, maxLength: 30, description: 可选上下文，当前任务显示名}
+
+    GenerateRulesResult:
+      type: object
+      properties:
+        rules:
+          type: string
+          description: |
+            纯文本工作规则，服务端原样返回：不套六要素、不预设格式、不加标题、
+            不套模板、不截断语义；内容完全由用户 description 决定

@@ -1,0 +1,37 @@
+{
+  "library": "2.3.4",
+  "product": "飞牛 fnOS · ai提示词增强器",
+  "describedAs": "工作台工具：一句模糊需求 -> 六要素补全为清晰可执行提示词；开发场景为主，预留其他岗位；含添加模型弹窗、场景与模板、关于/帮助",
+  "matchedTerms": ["开发者工具"],
+  "style": "linear-precise",
+  "styleContrast": "swiss-grid",
+  "palette": "ink-blue-light",
+  "paletteDark": "ink-blue-dark",
+  "typePair": "geist-geist",
+  "layouts": [
+    "app-shell-sidebar",
+    "list-detail",
+    "table-dense",
+    "wizard",
+    "empty-state",
+    "settings-page",
+    "long-form"
+  ],
+  "uxRules": [
+    "form-01",
+    "form-04",
+    "form-09",
+    "form-13",
+    "form-14",
+    "fb-01",
+    "fb-03",
+    "fb-06",
+    "load-03",
+    "nav-03",
+    "data-03",
+    "copy-03",
+    "a11y-01",
+    "a11y-06"
+  ],
+  "designNote": "编排单 --plan 默认给长春花浅色(primary #4c3aa6，紫罗兰系)，违反 P0 禁紫粉；改用库内 ink-blue-light/#2b67b6（B端工具·可信克制，正文16.54:1 / 次要5.26:1 / 主色文字5.65:1），深色配 ink-blue-dark。layouts 由营销页换成 app 工作台。v2.0 追加 long-form(关于/帮助)，uxRules 追加草稿保存/字段旁校验/破坏性确认/撤销/aria-describedby。配色字号间距刻度一律不变。"
+}

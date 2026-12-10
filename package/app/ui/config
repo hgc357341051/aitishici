@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "prompt-enhancer.main": {
+      "title": "ai提示词增强器",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/prompt-enhancer",
+      "gatewaySocket": "app.sock",
+      "url": "/app/prompt-enhancer",
+      "allUsers": true
+    }
+  }
+}

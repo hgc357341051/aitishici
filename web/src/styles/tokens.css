@@ -1,0 +1,130 @@
+/* ============================================================
+ * tokens.css — 设计 token 唯一来源的 CSS 导出
+ *
+ * SOURCE: D:/xiaohu/po/DESIGN.md 顶部 YAML（colors/typography/
+ *         rounded/spacing/container/components）
+ * RULES :
+ *   1. 本文件由设计师从 DESIGN.md YAML 导出，前端只 import，
+ *      不得自行新增色值、字号或间距（SPEC §3.9）。
+ *   2. 组件只引用设计令牌，不写裸值。
+ *   3. token 变更流程：先改 DESIGN.md YAML → 重新导出本文件 → 再改引用。
+ *   4. dark 走 prefers-color-scheme 自动切换，无手动切换控件。
+ *   5. 强调色沿用 DESIGN.md 的 B 端工具蓝；编排单默认的紫罗兰已按 P0 弃用。
+ * ============================================================ */
+
+/* ---------- Light（默认，ink-blue-light） ---------- */
+:root {
+  /* 字体族 */
+  --font-sans: "Geist", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+
+  /* 颜色 —— 与 DESIGN.md colors 一一对应 */
+  --bg: #f9fafb;
+  --surface: #ffffff;
+  --raised: #f4f5f6;
+  --border: #e0e3e6;
+  --ink: #171b21;
+  --muted: #606a76;
+  --accent: #2b67b6;
+  --on-accent: #ffffff;
+  --success: #2f935a;
+  --warning: #ce8912;
+  --danger: #c32d28;
+
+  /* 语义色：透明背景 + 深一档文字 */
+  --info-bg: rgba(43, 103, 182, 0.10);
+  --info-ink: #1d4e91;
+  --warning-bg: rgba(206, 137, 18, 0.12);
+  --warning-ink: #8a5c0a;
+  --danger-bg: rgba(195, 45, 40, 0.10);
+  --danger-ink: #a32622;
+  --success-bg: rgba(47, 147, 90, 0.10);
+  --success-ink: #1f6b40;
+
+  /* 焦点环 / 描边 —— 引用强调色，不新增色值 */
+  --focus-ring: var(--accent);
+  --hairline: var(--border);
+
+  /* 字号 —— 八档；工具 UI 实际用 small/body-sm/body/lead/h3 */
+  --fs-small: 13px;
+  --fs-body-sm: 15px;
+  --fs-body: 17px;
+  --fs-lead: 22px;
+  --fs-h3: 26px;
+  --fs-h2: 34px;
+  --fs-h1: 46px;
+  --fs-display: 61px;
+
+  /* 字重 —— 上限 500 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+
+  /* 行高 —— 中文标题 1.35、正文 1.7 */
+  --lh-title: 1.35;
+  --lh-body: 1.7;
+  --lh-caption: 1.6;
+
+  /* 圆角 */
+  --rounded-none: 0px;
+  --rounded-sm: 4px;
+  --rounded-md: 8px;
+  --rounded-lg: 12px;
+  --rounded-xl: 16px;
+
+  /* 间距 */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-xxl: 32px;
+  --space-section: 48px;
+  --space-block: 72px;
+
+  /* 容器 */
+  --sidebar-w: 248px;
+  --content-max: 1320px;
+  --gutter: 24px;
+
+  /* 动效（功能性 150ms 收敛） */
+  --motion-fast: 120ms;
+  --motion-base: 150ms;
+  --ease: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+/* ---------- Dark（ink-blue-dark，自动切换） ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418;
+    --surface: #181b20;
+    --raised: #21262b;
+    --border: #31373f;
+    --ink: #f4f5f5;
+    --muted: #a6acb4;
+    --accent: #5c95e0;
+    --on-accent: #0b0b0b;
+    --success: #6cd097;
+    --warning: #f1bc5f;
+    --danger: #de625e;
+
+    /* 语义色：深色下提高透明度与亮度，仍满足对比度 */
+    --info-bg: rgba(92, 149, 224, 0.14);
+    --info-ink: #a9cbff;
+    --warning-bg: rgba(241, 188, 95, 0.14);
+    --warning-ink: #f1bc5f;
+    --danger-bg: rgba(222, 98, 94, 0.14);
+    --danger-ink: #f08b87;
+    --success-bg: rgba(108, 208, 151, 0.14);
+    --success-ink: #8fe0b5;
+
+    /* focus-ring / hairline 仍是引用，无需重复定义 */
+  }
+}
+
+/* ---------- 无障碍：减少动效 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}

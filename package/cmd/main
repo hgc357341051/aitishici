@@ -1,0 +1,86 @@
+#!/bin/sh
+# fnOS 生命周期脚本：start / stop / status。退出码 0 成功、1 失败、3 未运行。
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+APP_BIN="${TRIM_APPDEST}/server/prompt-enhancer"
+DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+GATEWAY_PREFIX="${GATEWAY_PREFIX:-/app/prompt-enhancer}"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+
+report_failure() {
+  printf '%s cmd/main: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "${TRIM_TEMP_LOGFILE:-$LOG_FILE}" 2>/dev/null || true
+  printf '%s\n' "$1" >&2
+}
+
+alive() {
+  [ -f "$PID_FILE" ] && [ -n "$(cat "$PID_FILE" 2>/dev/null)" ] &&
+    kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null
+}
+
+remove_socket() {
+  if [ -L "$SOCKET_PATH" ]; then
+    report_failure "停止失败: app.sock 是符号链接，拒绝删除"
+    return 1
+  fi
+  rm -f -- "$SOCKET_PATH"
+}
+
+start() {
+  if alive; then return 0; fi
+  if [ ! -x "$APP_BIN" ]; then
+    report_failure "启动失败: $APP_BIN 不存在或不可执行"
+    return 1
+  fi
+  if [ -z "$DATA_DIR" ]; then
+    report_failure "启动失败: TRIM_DATA_SHARE_PATHS 为空，DATA_DIR 无法解析"
+    return 1
+  fi
+  mkdir -p "$(dirname "$PID_FILE")" || return 1
+  # fnOS 统一网关把 /app/prompt-enhancer/** 原样转发到 app.sock，静态文件由本应用自行提供。
+  # WWW_DIR 指向已安装 target 下的 www（官方 quick-started/create-application 用法）。
+  WWW_DIR="${TRIM_APPDEST}/www" \
+  TRIM_DATA_SHARE_PATHS="$DATA_DIR" GATEWAY_PREFIX="$GATEWAY_PREFIX" SOCKET_PATH="$SOCKET_PATH" \
+    "$APP_BIN" >> "$LOG_FILE" 2>&1 &
+  printf '%s\n' "$!" > "$PID_FILE"
+  i=0
+  while [ "$i" -lt 15 ]; do
+    if "$APP_BIN" --healthcheck "$SOCKET_PATH" > /dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 0.5
+  done
+  report_failure "启动失败: 15 次健康检查未通过（socket=$SOCKET_PATH），详见 $LOG_FILE"
+  return 1
+}
+
+stop() {
+  if ! alive; then
+    rm -f -- "$PID_FILE"
+    remove_socket || return 1
+    return 0
+  fi
+  pid="$(cat "$PID_FILE")"
+  kill -TERM "$pid" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 20 ]; do
+    kill -0 "$pid" 2>/dev/null || break
+    i=$((i + 1))
+    sleep 0.5
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -KILL "$pid" 2>/dev/null || true
+    sleep 0.2
+  fi
+  rm -f -- "$PID_FILE"
+  remove_socket || return 1
+  return 0
+}
+
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  status) if alive; then exit 0; else exit 3; fi ;;
+  *) report_failure "未知命令: ${1:-<empty>}"; exit 1 ;;
+esac
+exit $?

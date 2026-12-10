@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""CI 产物校验：只对「用户拿到手能不能装机」负责，出错即非零退出。
+
+Linux 原生 fnpack 在 ext4/overlayfs 上能读到真实执行位，无需 pack_fpk.py 的
+tar header 权限修正；本校验覆盖 pack_fpk.py verify() 的同款判据，确保
+Linux 原生包与 Windows 修正包在关键项上等价。
+
+用法：
+    python3 scripts/ci_verify_fpk.py <fpk> --platform x86|arm --version <ver>
+
+检查项（任一 FAIL 即 return 1，阻断上传 Release）：
+  1. 文件存在且大小 > 0
+  2. 外层是 gzip+tar，含 manifest 与 app.tgz
+  3. 包内 manifest checksum == md5(app.tgz 的 gzip 字节)（fnpack 写入）
+  4. 包内 manifest platform / version 与期望架构一致
+  5. desc 完整 data URI（防分号截断导致赞赏码丢失）
+  6. cmd/* 全部 0755（生命周期脚本可执行）
+  7. app.tgz 内 server/prompt-enhancer 为 0755（ELF 可执行）
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import io
+import re
+import sys
+import tarfile
+from pathlib import Path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("fpk", type=Path)
+    ap.add_argument("--platform", required=True, choices=["x86", "arm"])
+    ap.add_argument("--version", required=True)
+    args = ap.parse_args()
+
+    ok = True
+
+    def check(label: str, cond: bool, detail: str = "") -> None:
+        nonlocal ok
+        print(f"{'PASS' if cond else 'FAIL'}  {label} {detail}")
+        ok = ok and bool(cond)
+
+    check("产物存在", args.fpk.is_file())
+    if not args.fpk.is_file():
+        return 1
+    size = args.fpk.stat().st_size
+    check("产物大小 > 0", size > 0, f"({size} bytes)")
+    if size == 0:
+        return 1
+
+    try:
+        outer = tarfile.open(str(args.fpk), mode="r:gz")
+    except Exception as exc:  # noqa: BLE001 - 校验脚本需吞掉任何解析异常并判 FAIL
+        print(f"FAIL 外层 gzip/tar 无法解析: {exc}", file=sys.stderr)
+        return 1
+
+    names = outer.getnames()
+    check("外层含 manifest", "manifest" in names)
+    check("外层含 app.tgz", "app.tgz" in names)
+    if "manifest" not in names or "app.tgz" not in names:
+        outer.close()
+        return 1
+
+    man_bytes = outer.extractfile("manifest").read()
+    man = man_bytes.decode("utf-8", "replace")
+    appgz = outer.extractfile("app.tgz").read()
+
+    # 3) checksum = md5(app.tgz gzip 字节)，与 pack_fpk.py update_checksum 同口径
+    chk = re.search(r"(?m)^checksum\s*=\s*([0-9a-fA-F]{32})\s*$", man)
+    actual_md5 = hashlib.md5(appgz).hexdigest()
+    check("checksum 与 app.tgz 一致",
+          bool(chk) and chk.group(1).lower() == actual_md5,
+          f"(包内={chk.group(1) if chk else 'MISSING'} 实测={actual_md5})")
+
+    # 4) platform / version 与矩阵期望一致
+    pm = re.search(r"(?m)^platform\s*=\s*(\S+)\s*$", man)
+    vm = re.search(r"(?m)^version\s*=\s*(\S+)\s*$", man)
+    check(f"platform == {args.platform}",
+          bool(pm) and pm.group(1) == args.platform,
+          f"(包内={pm.group(1) if pm else 'MISSING'})")
+    check(f"version == {args.version}",
+          bool(vm) and vm.group(1) == args.version,
+          f"(包内={vm.group(1) if vm else 'MISSING'})")
+
+    # 5) desc 完整性：分号截断会让赞赏码消失
+    # fnpack 会把 manifest 规范化为 `desc<空格填充>= value`，故用 \s* 匹配键后的填充空格，
+    # 不能写死 startswith("desc=")（源 manifest 是 desc= 无填充，包内是有填充）。
+    dm = re.search(r"(?m)^desc\s*=\s*(.+)$", man)
+    desc = dm.group(1) if dm else ""
+    check("desc 含完整 data URI（未被分号截断）",
+          "data:image/webp;base64," in desc and len(desc) > 16000,
+          f"(len={len(desc)})")
+
+    # 6) 外层 cmd/* 生命周期脚本 0755
+    bad = [f"{m.name}={oct(m.mode & 0o777)}" for m in outer.getmembers()
+           if m.name.startswith("cmd/") and m.isfile() and (m.mode & 0o777) != 0o755]
+    check("cmd/* 均为 0755", not bad, str(bad[:3]))
+
+    # 7) 内层 app.tgz：server ELF 0755 + www 资源进包
+    try:
+        inner = tarfile.open(fileobj=io.BytesIO(gzip.decompress(appgz)), mode="r")
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL 内层 app.tgz 无法解析: {exc}", file=sys.stderr)
+        outer.close()
+        return 1
+    bin_info = next((m for m in inner.getmembers()
+                     if m.name == "server/prompt-enhancer"), None)
+    mode = oct(bin_info.mode & 0o777) if bin_info else "MISSING"
+    check("server/prompt-enhancer 为 0755",
+          bool(bin_info) and (bin_info.mode & 0o777) == 0o755, f"(mode={mode})")
+    www = [m.name for m in inner.getmembers()
+           if m.name.startswith("www/") and m.isfile()]
+    check("www 静态资源进包",
+          any(n == "www/index.html" for n in www), f"({len(www)} files)")
+    inner.close()
+    outer.close()
+
+    if not ok:
+        print("产物校验失败：禁止上传 Release", file=sys.stderr)
+        return 1
+    print(f"产物校验通过: {args.fpk.name} ({size} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

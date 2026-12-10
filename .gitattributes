@@ -1,0 +1,24 @@
+# 默认按内容自动处理，入库统一 LF
+* text=auto
+
+# 在 Linux（fnOS / CI runner）上执行或被机器读取的文件，强制 LF：
+# CRLF 会让 cmd/* 生命周期脚本的 shebang 失效（#!/bin/sh\r 找不到解释器），
+# 也会影响 manifest 的 INI 解析与 CI 脚本的按行匹配。
+package/cmd/** text eol=lf
+package/manifest text eol=lf
+package/app/ui/config text eol=lf
+package/config/** text eol=lf
+package/wizard/config text eol=lf
+.github/** text eol=lf
+*.py text eol=lf
+*.go text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Makefile text eol=lf
+
+# 二进制文件禁止任何转换
+*.png binary
+*.webp binary
+*.fpk binary
+*.exe binary
