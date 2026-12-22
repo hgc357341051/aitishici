@@ -91,7 +91,7 @@
 - **动态校验**：`POST /api/v1/enhance` 与 `/enhance/stream` 的 `scene`/`task_type` 不再对照写死枚举，改为对照 `scenes.json` 的 `(scene_key, task_type)`。缺失/已删除 → 42207，message 指名具体组合。
 - **兜底（必须实现）**：`scenes.json` 缺失、为空、损坏，或命中项 `rules` 为空时，服务端回落到**内置默认规则集**（等价于 v1 的工作规则 2–10），`GET /api/v1/scenes` 返回 `fallback:true`；增强请求继续可用，**绝不允许因为用户删光内置项而全变 42207**。文件存在但 `items=[]` 不自动重新播种（否则用户删不掉）。
 - **固定骨架**：角色定义、`## ①`…`## ⑥` 六个标题与顺序、输出格式/篇幅/语言约束、user message 模板由服务端固定，用户不可编辑。用户只编辑 `rules`（工作规则段），经 `{{RULES}}` 占位注入。`ParseElements` 契约不变。
-- **v2.2 段落式骨架例外**：内置 `general/prompt_polish`（润色增强）走独立的段落式固定骨架，输出 100–400 字连贯提示词、不套六要素；服务端对该任务跳过 `ParseElements`，`elements` 落空且不报「格式不符」，前端按原文展示。API 形状（`EnhanceResult`、`Session`、`elements` 字段）不变，其余 7 项仍走六节骨架。
+- **v2.2 段落式骨架例外**：内置 `general/prompt_polish`（润色增强）走独立的段落式固定骨架，输出 30–400 字连贯提示词、不套六要素；服务端对该任务跳过 `ParseElements`，`elements` 落空且不报「格式不符」，前端按原文展示。API 形状（`EnhanceResult`、`Session`、`elements` 字段）不变，其余 7 项仍走六节骨架。
 - **rules 边界（v2.0 原文，v2.1 已推翻格式限制）**：v2.0 曾禁止六节标题字面量与 `{{` 占位符；**v2.1 起该格式限制解除**，仅保留长度 ≤8000 的资源上限（超长仍 42208）。服务端始终不把 `rules` 拼进可执行位置，只作为纯文本注入。见下方 v2.1 章节与 SPEC §16。
 - **归属与并发**：与 models/sessions 一致，按 `X-Trim-Userid` 分目录，原子替换 + 文件锁；跨 uid 访问返回 404。
 - **历史兜底**：会话与列表里的 `scene`/`task_type` 永不回填；组合被删后前端展示原始标识字符串。
