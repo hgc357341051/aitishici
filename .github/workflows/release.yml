@@ -129,6 +129,8 @@ jobs:
           set -euo pipefail
           unset PORT DEV_UID
           cd server
+          # 二进制不入库（见 .gitignore），空目录不会被 checkout 保留，需显式创建。
+          mkdir -p ../package/app/server
           # 两个二进制同名前缀、按架构后缀区分：cmd/main 按 uname -m 选择其中之一。
           # GOARCH 配错不会在这里报错，但 ci_verify_fpk.py 的 ELF e_machine 校验会拦下。
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \

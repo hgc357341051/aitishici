@@ -19,6 +19,10 @@ dist/*.fpk
 .design/shot-*.png
 .design/*.log
 
+# 服务端二进制由 CI 交叉编译生成（.github/workflows/release.yml），不入库
+package/app/server/prompt-enhancer-amd64
+package/app/server/prompt-enhancer-arm64
+
 # 运行时生成
 *.log
 app.pid
