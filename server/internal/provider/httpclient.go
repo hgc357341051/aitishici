@@ -48,7 +48,7 @@ func endpoint(base, path string) string {
 // newClient 禁止跟随重定向；连接 3s、TLS 3s、首字节 15s。
 func newClient() *http.Client {
 	transport := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           dialWithLocalFallback,
 		TLSHandshakeTimeout:   connectTimeout,
 		ResponseHeaderTimeout: firstByteBudget,
 		MaxIdleConns:          10,
@@ -60,6 +60,57 @@ func newClient() *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+// dialWithLocalFallback 让"本机网卡 IP"写法兼容只监听 127.0.0.1 的本地推理服务。
+// Ollama 默认绑定 127.0.0.1:11434；用户填 http://NAS_IP:11434/v1 时拨号会被拒绝。
+// 只在目标 IP 属于本机且第一次拨号失败时回退到 127.0.0.1 同端口：此时请求体尚未发出，
+// 不会产生第二次模型调用，也不改变任何远端/非本机地址的行为。
+func dialWithLocalFallback(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}
+	conn, err := d.DialContext(ctx, network, addr)
+	if err == nil || !isLocalIPv4Addr(addr) {
+		return conn, err
+	}
+	_, port, splitErr := net.SplitHostPort(addr)
+	if splitErr != nil {
+		return nil, err
+	}
+	fallbackNetwork := network
+	if fallbackNetwork == "tcp6" {
+		fallbackNetwork = "tcp4"
+	}
+	return d.DialContext(ctx, fallbackNetwork, net.JoinHostPort("127.0.0.1", port))
+}
+
+func isLocalIPv4Addr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	if v4.IsLoopback() || v4.IsUnspecified() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if ipNet, ok := a.(*net.IPNet); ok {
+			if local := ipNet.IP.To4(); local != nil && local.Equal(v4) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func newRequest(ctx context.Context, method, target string, payload any, headers map[string]string) (*http.Request, error) {

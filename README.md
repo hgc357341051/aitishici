@@ -45,6 +45,33 @@ Vite 已配置代理：`/app/prompt-enhancer/api/**` → `http://localhost:8080/
 
 有 `make` 的环境可直接用 `make dev` / `make test`。Windows 无 `make` 时按上面的原生命令执行即可。
 
+## 接入本地 Ollama
+
+OpenAI 兼容方式按以下配置填写：
+
+- 接口地址：`http://127.0.0.1:11434/v1`（与本应用同机时）或 `http://<Ollama所在机器IP>:11434/v1`（跨机时）
+- API Key：任意非空字符串，例如 `ollama`；Ollama 本地服务不校验 Key，但本应用要求该字段非空
+- 模型名称：必须与 `ollama list` 输出一致，例如 `qwen2.5:7b`
+- 高级选项：保持 `OpenAI Responses API` 关闭；Ollama 的兼容端点是 `/v1/chat/completions`，不是 `/responses`
+
+Ollama 默认只绑定 `127.0.0.1:11434`。跨机或容器访问时，必须显式放开监听并放行防火墙，例如 Linux systemd：
+
+```bash
+sudo systemctl edit ollama
+# 在 [Service] 下加入：Environment="OLLAMA_HOST=0.0.0.0:11434"
+sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
+
+本应用对"本机网卡 IP 写成本地服务地址、但服务只监听回环"的情况做了拨号回退：目标 IP 属于本机且首次连接失败时，改用 `127.0.0.1` 同端口重试。该回退发生在请求体发出之前，不会产生两次模型调用。跨机地址不做任何改写。
+
+最小自检：
+
+```bash
+curl -sS http://127.0.0.1:11434/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen2.5:7b","messages":[{"role":"user","content":"ping"}]}'
+```
+
 ## 构建与打包
 
 ```bash

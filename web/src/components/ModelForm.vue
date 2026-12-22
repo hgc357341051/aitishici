@@ -182,6 +182,7 @@ onUnmounted(() => previousFocus?.focus())
             <label class="field-label" for="base-url">② 接口地址</label>
             <input id="base-url" v-model="form.base_url" class="input" :class="{ invalid: touched.base_url && fieldErrors.base_url }" placeholder="https://api.deepseek.com/v1" :aria-invalid="Boolean(touched.base_url && fieldErrors.base_url)" @blur="touched.base_url = true; validate()" />
             <span v-if="touched.base_url && fieldErrors.base_url" class="field-error"><AlertCircle :size="16" />{{ fieldErrors.base_url }}</span>
+            <span v-if="form.protocol === 'openai_compatible'" class="field-hint">OpenAI 兼容地址填到 <code>/v1</code> 为止，例如 <code>http://127.0.0.1:11434/v1</code>（Ollama）。不要填 <code>/chat/completions</code>；跨机访问需把 Ollama 的 <code>OLLAMA_HOST</code> 设为 <code>0.0.0.0</code>。</span>
           </div>
           <div class="field">
             <label class="field-label" for="api-key">③ API Key</label>
@@ -268,6 +269,7 @@ onUnmounted(() => previousFocus?.focus())
 <style scoped>
 .key-row { display: flex; align-items: center; gap: var(--space-md); }
 .key-row .btn { flex: 0 0 auto; }
+.field-hint code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
 .test-ok { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--fs-small); color: var(--success-ink); }
 .advanced { border-top: 1px solid var(--border); padding-top: var(--space-lg); }
 .advanced summary { cursor: pointer; font-size: var(--fs-body); font-weight: var(--fw-medium); }

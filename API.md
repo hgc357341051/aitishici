@@ -145,7 +145,7 @@
 ### 密钥与 Provider
 
 - `models.json` 中 `api_key` 为 `{"alg":"aes-256-gcm","nonce","ciphertext"}`；密钥由 `SHA256("prompt-enhancer/v1|" + TRIM_SYS_MACHINE_ID + "|prompt-enhancer-salt-v1")` 派生。`TRIM_SYS_MACHINE_ID` 缺失时启动失败并写 `TRIM_TEMP_LOGFILE`，不回落明文。解密失败返回 42206，列表掩码固定为 `[密钥需重新录入]`；Key 只在请求中写入，响应只有 `api_key_masked`。
-- `provider.Provider` 按 SPEC 签名实现；OpenAI 走 `/chat/completions`，Anthropic 走 `/v1/messages` 且带 `anthropic-version:2023-06-01`。自定义 header 白名单 ≤10 项，禁止覆盖鉴权类 header。`base_url` 允许内网地址但只接受 http(s)、禁止跟随重定向、连接 3s、响应总量 4MB。付费调用零自动重试。
+- `provider.Provider` 按 SPEC 签名实现；OpenAI 走 `/chat/completions`，Anthropic 走 `/v1/messages` 且带 `anthropic-version:2023-06-01`。自定义 header 白名单 ≤10 项，禁止覆盖鉴权类 header。`base_url` 允许内网地址但只接受 http(s)、禁止跟随重定向、连接 3s、响应总量 4MB。付费调用零自动重试；本机网卡 IP 首次拨号失败时回退 `127.0.0.1` 同端口属于连接层兼容（请求体尚未发出），不计为模型调用重试。
 - `responses_api=true` 分支已按 SPEC 写出，但各供应商差异文档未公开，标注「需实测」，MVP 默认关闭，不作为验收项。
 
 ### 流、错误与超时
