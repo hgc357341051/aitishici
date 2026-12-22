@@ -44,13 +44,21 @@ func TestScenesSeedOnceAndNoReseed(t *testing.T) {
 	srv, dir := newTestServer(t)
 	defer srv.Close()
 	list, note := sceneList(t, srv, "1000")
-	if len(list.Items) != 7 || !list.Fallback || note == "" {
+	if len(list.Items) != 8 || !list.Fallback || note == "" {
 		t.Fatalf("first list items=%d fallback=%v note=%q", len(list.Items), list.Fallback, note)
 	}
 	for _, item := range list.Items {
-		if !item.IsBuiltin || item.Rules != model.DefaultRules {
+		wantRules := model.DefaultRules
+		if model.IsPolishTask(item.TaskType) {
+			wantRules = model.PolishRules
+		}
+		if !item.IsBuiltin || item.Rules != wantRules {
 			t.Fatalf("seed item invalid: %+v", item)
 		}
+	}
+	polish := findScene(list, "general", model.TaskTypePolish)
+	if polish.ID == "" || polish.TaskLabel != "润色增强" {
+		t.Fatalf("prompt_polish seed missing: %+v", polish)
 	}
 	path := filepath.Join(dir, "users", "u_1000", "scenes.json")
 	if err := os.WriteFile(path, []byte(`{"version":1,"items":[]}`), 0600); err != nil {
@@ -69,7 +77,7 @@ func TestScenesSeedOnceAndNoReseed(t *testing.T) {
 		t.Fatalf("empty scenes.json was reseeded: %s err=%v", raw, err)
 	}
 	other, _ := sceneList(t, srv, "2000")
-	if len(other.Items) != 7 {
+	if len(other.Items) != 8 {
 		t.Fatalf("uid isolation failed: other user got %d items", len(other.Items))
 	}
 }
@@ -233,5 +241,41 @@ func TestScenesFallbackAndDynamicPrompt(t *testing.T) {
 	})
 	if status != http.StatusOK {
 		t.Fatalf("corrupt fallback enhance status=%d body=%s", status, data)
+	}
+}
+
+func TestPolishEnhanceUsesParagraphSkeletonAndNoFormatNotice(t *testing.T) {
+	srv, _, fake := newTestServerWithFake(t)
+	defer srv.Close()
+	paragraph := "请检查当前仓库和未提交改动，撤回误提交的服务端二进制文件；不要手动打包或重新提交二进制。最后核对 git status 和 diff，确认改动只包含源码或必要配置，并说明修正结果。"
+	fake.setText(paragraph)
+	modelID := createModel(t, srv, "1000", "润色模型")
+	status, data := request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
+		"input": "fnOS 应用包的正式服务端二进制不应该提交吧？你打包是不对的，需要撤回过滤。",
+		"scene": "general", "task_type": model.TaskTypePolish, "model_id": modelID,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("polish enhance status=%d body=%s", status, data)
+	}
+	var env envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Message != "" {
+		t.Fatalf("paragraph output must not raise format notice: %q", env.Message)
+	}
+	var result model.EnhanceResult
+	if err := json.Unmarshal(env.Data, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Enhanced != paragraph {
+		t.Fatalf("enhanced text mismatch: %q", result.Enhanced)
+	}
+	if result.Elements != (model.Elements{}) {
+		t.Fatalf("elements should be empty for polish: %+v", result.Elements)
+	}
+	sys, _ := fake.captured()
+	if !strings.Contains(sys, "提示词润色增强器") || strings.Contains(sys, "## ① 输入信息") {
+		t.Fatalf("polish skeleton not used: %s", sys)
 	}
 }

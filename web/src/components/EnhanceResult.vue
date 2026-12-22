@@ -13,6 +13,8 @@ const props = defineProps<{
   result: EnhanceResult | null
   errorText: string
   fallbackUsed?: boolean
+  /** 润色增强走段落式输出，不套六要素；为 true 时不显示格式不符警告。 */
+  plainText?: boolean
 }>()
 const emit = defineEmits<{ retry: [] }>()
 const store = useAppStore()
@@ -47,7 +49,7 @@ async function copy() {
       <div class="panel-title">增强结果</div>
       <div class="head-actions">
         <span v-if="status === 'running'" class="running-tag">
-          <LoaderCircle :size="16" class="spin" aria-hidden="true" />正在补全六要素…
+          <LoaderCircle :size="16" class="spin" aria-hidden="true" />{{ plainText ? '正在润色…' : '正在补全六要素…' }}
         </span>
         <button v-if="displayText" class="btn btn-sm" @click="copy">
           <Clipboard :size="16" aria-hidden="true" />复制
@@ -73,14 +75,14 @@ async function copy() {
       <div v-else-if="!displayText" class="empty-state">
         <Wand2 :size="24" aria-hidden="true" />
         <div class="empty-title">等待原始需求</div>
-        <p class="empty-desc">在左侧写下需求并选择场景，点「开始增强」后六要素会逐段出现在这里。</p>
+        <p class="empty-desc">{{ plainText ? '在左侧写下需求并选择「润色增强」，点「开始增强」后润色结果会出现在这里。' : '在左侧写下需求并选择场景，点「开始增强」后六要素会逐段出现在这里。' }}</p>
       </div>
 
       <div v-else>
         <div v-if="fallbackUsed" class="banner banner-info">
           <Info :size="16" aria-hidden="true" />流式未及时返回，已切换为完整输出
         </div>
-        <div v-if="result && !hasElements" class="banner banner-warn">
+        <div v-if="result && !hasElements && !plainText" class="banner banner-warn">
           <AlertCircle :size="16" aria-hidden="true" />输出未完全符合六要素格式，已按原文展示
         </div>
 

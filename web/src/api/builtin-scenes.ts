@@ -17,7 +17,15 @@ export const DEFAULT_RULES = `1. ① 输入信息：列出完成任务所需的�
 8. 禁止臆造：不得编造 API、库名、版本号或事实；不确定就写 [待确认]。
 9. 代码场景（scene=development）额外要求：在「④ 约束条件」写明目标语言/框架版本，用户未指定则写 [假设]；「⑥ 验收标准」必须包含可编译/可运行或边界用例覆盖相关条目。`
 
-/** 7 项内置种子；is_builtin 只读、客户端传入会被忽略，故意不在此出现。 */
+export const POLISH_RULES = `1. 去情绪与去口语：删除反问、抱怨、指责和语气词，改为客观陈述与明确指令。
+2. 动作化：把隐含诉求拆成有序动作，动词开头（检查、撤回、补充、核对、说明），每步可直接执行。
+3. 补约束：把「应该/不应该」改写为「必须/不要」；明确禁止事项，不留模糊空间。
+4. 补验收：结尾给出可核对的验证步骤，指名具体命令或文件，并说明预期结果与交付说明。
+5. 保留技术事实：路径、命令、配置项、工作流文件名原样保留，不改写、不臆造；不确定处写「[待确认] …」。
+6. 不反问、不臆造：不向用户提问，不编造 API、版本或事实；推断信息必须带 [假设] 或 [待确认]。
+7. 篇幅：润色后 100–400 字，一段或数段；不得输出六要素标题、编号列表、代码块或解释总结。`
+
+/** 8 项内置种子；is_builtin 只读、客户端传入会被忽略，故意不在此出现。 */
 export const BUILTIN_SCENES: readonly SceneWrite[] = [
   { scene_key: 'development', scene_label: '开发', task_type: 'code_generate', task_label: '代码生成', rules: DEFAULT_RULES },
   { scene_key: 'development', scene_label: '开发', task_type: 'code_debug', task_label: '代码调试', rules: DEFAULT_RULES },
@@ -26,4 +34,5 @@ export const BUILTIN_SCENES: readonly SceneWrite[] = [
   { scene_key: 'development', scene_label: '开发', task_type: 'code_explain', task_label: '代码解释', rules: DEFAULT_RULES },
   { scene_key: 'development', scene_label: '开发', task_type: 'solution_design', task_label: '方案设计', rules: DEFAULT_RULES },
   { scene_key: 'general', scene_label: '通用', task_type: 'general', task_label: '通用', rules: DEFAULT_RULES },
+  { scene_key: 'general', scene_label: '通用', task_type: 'prompt_polish', task_label: '润色增强', rules: POLISH_RULES },
 ]

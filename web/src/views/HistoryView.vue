@@ -197,7 +197,7 @@ onMounted(() => { load(); store.loadScenes() })
               </div>
               <pre class="raw-input">{{ detail.input }}</pre>
             </div>
-            <EnhanceResultPanel status="success" :stream-text="''" :result="detail" :error-text="''" />
+            <EnhanceResultPanel status="success" :stream-text="''" :result="detail" :error-text="''" :plain-text="detail.task_type === 'prompt_polish'" />
           </template>
         </div>
         <div class="modal-foot">

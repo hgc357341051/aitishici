@@ -140,6 +140,10 @@ func (s *Service) finish(uid string, in model.EnhanceRequest, modelName, text st
 	}
 	created := time.Now().Format(time.RFC3339)
 	elements, complete := ParseElements(text)
+	if model.IsPolishTask(in.TaskType) {
+		// 润色增强输出段落式提示词，不套六要素：跳过解析，也不报「格式不符」。
+		elements, complete = model.Elements{}, true
+	}
 	session := model.Session{
 		ID: id, UID: uid, Scene: in.Scene, TaskType: in.TaskType, ModelID: in.ModelID,
 		ModelName: modelName, Input: in.Input, Enhanced: text, Elements: elements,

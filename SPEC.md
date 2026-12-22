@@ -235,7 +235,7 @@ type ProviderError struct { Kind string; Status int; Message string } // Kind �
 | 模型供应商调用 | `provider.Provider` | `openai` / `anthropic` | `enhancer.Service` | `protocol=openai_compatible` | 归一化 `ProviderError`，**零自动重试**（花的是用户的钱） |
 | 密钥加解密 | `secrets.Cipher` | `aes-gcm`（machine-id 派生） | `store.Models` | 无默认，缺失 machine id 启动失败 | 启动即失败，绝不回落明文 |
 | 会话存储 | `store.SessionRepository` | `jsonfile` | `httpapi` | `DATA_DIR` 必填，缺失启动失败 | 写失败返回 500，不静默丢弃 |
-| 场景与模板（v2.0） | `store.SceneRepository` + `enhancer.Skeleton` | `scenes.json` + 内置默认规则集 | `httpapi/scenes.go`、`enhancer.BuildPrompt` | 首次种子 7 项；空表回落默认规则集 | 42207 组合不存在 / 42208 规则非法 / 兜底时 `fallback:true` |
+| 场景与模板（v2.0） | `store.SceneRepository` + `enhancer.Skeleton` | `scenes.json` + 内置默认规则集 | `httpapi/scenes.go`、`enhancer.BuildPrompt` | 首次种子 8 项；空表回落默认规则集 | 42207 组合不存在 / 42208 规则非法 / 兜底时 `fallback:true` |
 | 提示词增强 | `enhancer.Service` | 内置 system prompt 模板 v1 | `httpapi` | `scene=general`, `task_type=general` | 上游失败透传归一化错误 |
 | 网关身份 | `gateway.Identity` | 读 `X-Trim-Userid` | 全部 `/api/v1/*` | **无默认**，缺失即 401 | 40102；本地开发才允许 `DEV_UID` |
 
@@ -666,19 +666,20 @@ user message:
 请按上述规则输出六节增强后的提示词。
 ```
 
-场景与任务类型枚举（**v1 写死；v2.0 起降级为首次初始化的 7 项内置种子，见 §15.1**）：
+场景与任务类型枚举（**v1 写死；v2.0 起降级为首次初始化的 8 项内置种子，见 §15.1**）：
 
-| scene | task_type | 标签 |
-|---|---|---|
-| `development` | `code_generate` | 代码生成 |
-| `development` | `code_debug` | 代码调试 |
-| `development` | `code_refactor` | 代码重构 |
-| `development` | `code_review` | 代码审查 |
-| `development` | `code_explain` | 代码解释 |
-| `development` | `solution_design` | 方案设计 |
-| `general` | `general` | 通用 |
+| scene | task_type | 标签 | 输出骨架 |
+|---|---|---|---|
+| `development` | `code_generate` | 代码生成 | 六节 |
+| `development` | `code_debug` | 代码调试 | 六节 |
+| `development` | `code_refactor` | 代码重构 | 六节 |
+| `development` | `code_review` | 代码审查 | 六节 |
+| `development` | `code_explain` | 代码解释 | 六节 |
+| `development` | `solution_design` | 方案设计 | 六节 |
+| `general` | `general` | 通用 | 六节 |
+| `general` | `prompt_polish` | 润色增强 | **段落式**（不套六要素，见 §15.1.2） |
 
-v1 时其他组合返回 `42207`、选择器由 `web/src/api/types.ts` 内的常量驱动。**v2.0 起选择器改由 `GET /api/v1/scenes` 驱动，用户可增删改这 7 项（含删除内置项）；引用已删除组合仍返回 42207；全部删光时回落内置默认规则集而不报 42207。**
+v1 时其他组合返回 `42207`、选择器由 `web/src/api/types.ts` 内的常量驱动。**v2.0 起选择器改由 `GET /api/v1/scenes` 驱动，用户可增删改这 8 项（含删除内置项）；引用已删除组合仍返回 42207；全部删光时回落内置默认规则集而不报 42207。**
 
 ### 7.2 两种请求格式适配（写死）
 
@@ -886,7 +887,7 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 - 端到端验证（§13）通过；`spec_check.py` 证据命中率 ≥ 80%。
 
 **v2.0（本次契约先行，0.1.0 包内新增能力）**
-- 场景与模板：新增菜单、CRUD、工作规则可编辑、内置 7 项种子可删可改、空表兜底。
+- 场景与模板：新增菜单、CRUD、工作规则可编辑、内置 8 项种子可删可改、空表兜底。
 - 模型表单：5 个能力勾选项、输入/输出档位（含「使用提供商默认值」）、`model_name` 占位文案、Responses API 说明气泡。
 - manifest 作者/发布者与 desc 赞赏码；左下角「打赏一下吧」→ 关于页；关于页展示 `reward-code.png`。
 - 详见 §15；v1 端点与字段向后兼容，见 §15.5。
@@ -959,7 +960,7 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 - [ ] 停止应用：`cmd/main stop` 后 PID 文件与 `app.sock` 均被清理，进程不残留。
 - [ ] 启动失败注入（清空 `TRIM_DATA_SHARE_PATHS`）：`TRIM_TEMP_LOGFILE` 有指名缺失字段的明确原因，退出码 1。
 - [ ] `python3 scripts/gates/spec_check.py --root D:/xiaohu/po` 证据命中率 ≥ 80%，无 FAIL。
-- [ ] 首次安装后 `GET /api/v1/scenes` 返回 7 项内置种子；删除 `development/code_review` 后再请求该组合返回 42207，且历史里旧记录仍显示原始字符串。
+- [ ] 首次安装后 `GET /api/v1/scenes` 返回 8 项内置种子；删除 `development/code_review` 后再请求该组合返回 42207，且历史里旧记录仍显示原始字符串。
 - [ ] 删光全部场景后 `GET /api/v1/scenes` 返回 `fallback:true`，此时输入一句需求仍能拿到六节齐全的增强结果。
 - [ ] 编辑某组合 `rules` 后增强结果的措辞随之变化；`rules` 里塞 `## ① 输入信息` 或 `{{X}}` 返回 42208 且不落盘。
 - [ ] 模型表单出现 5 个勾选项、输入/输出档位与「使用提供商默认值」；保存后 `GET /api/v1/models` 回传新字段，且抓包确认 Provider 请求里 `max_tokens` 仍为 4096、不含两档 token。
@@ -983,6 +984,7 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 | v1.1.5 | 2026-12-09 | **终态：全量门禁 20/20、退出码 0**。前端未走 v1.1.4 的"误报免改"路径，而是全部在代码里收敛：G13 伪元素改 `z-index:0` 且 `.modal` 设 `relative/z-index:10`；G16 五处循环动效改 300ms（infinite 旋转 150ms 抖动，属可读性下限，非状态切换 token 适用范围）；G19 用百分比高度替代 100vh（根链已 100%，比 dvh 双写更稳）并把 `.truncate` 改 `overflow-x:hidden` 消除 sticky 启发式命中。**未改任何门禁规则、未放宽阈值**；`spec_check` 13/13、`api_contract_check` PASS、`verify --phase 1` PASS。v1.1.4 中的 advisory 由此关闭 | 高见远 |
 | **v2.0** | **2026-12-10** | **范围变更 · Phase 1 契约先行**。用户新增需求按 4 项已确认决策（D1 内置 7 项可自由增删改 / D2 工作规则可编辑、六节标题服务端固定 / D3 模型新增字段仅作标记 / D4 desc 内联 data URI 赞赏码）冻结契约：新增 §15（场景与模板 CRUD、`scenes.json` 种子与兜底、system prompt 拆分、模型字段扩展、UI/menu/关于页契约、manifest 定值与待确认项）；`openapi.yaml` 增 5 端点 / 3 参数 / 2 响应 / 4 schema 并升 document version 1.1.0；`API.md` 同步端点、字段、错误码 40902/42208 与 42207 语义；`package/manifest` 设 maintainer/distributor=hgc357341051、移除 URL 行、desc 内联 16331 字符 WebP data URI。**v1 端点、字段名、类型、语义一律未改**；就地更新 §1.2 / §5.4 / §6.2 / §6.4 / §7 / §8.1 / §10 / §11 / §12 / §13 | 高见远 |
 | **v2.1** | **2026-12-11** | **范围变更 · AI 辅助生成与规则解禁**。新增 §16：两个 AI 生成端点（`POST /api/v1/generate/scene`、`POST /api/v1/generate/rules`，双前缀注册）、错误码 42209、**解除 v2.0 对 `rules` 的格式限制**（六节标题字面量与 `{{` 不再禁用，仅保留 8000 字符资源上限）、全应用移动端自适应 UI 契约；`openapi.yaml` 增 2 path / 4 schema / 2 响应并升 document version 1.2.0；`API.md` 同步八维、端点、字段、错误码；新建 ADR-0006 记录对 v2.0 D2 子约束的推翻。**v1/v2 既有端点、字段名、类型、语义未改**；就地更新 §6.4 / §15.1.2 / §15.6 | 高见远 |
+| **v2.2** | **2026-12-22** | **范围变更 · 新增内置任务「润色增强」**。种子 7→8，新增 `general/prompt_polish`（润色增强）及其内置 `polishRules`；该任务走**段落式固定骨架**，不套六要素，`ParseElements` 跳过、结果按原文展示，前端流式/历史详情均不误报格式不符；其余 7 项六节骨架、所有 v1/v2 端点、字段名、类型、语义一律未改。就地更新 §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.10 | 高见远 |
 
 ---
 
@@ -1039,7 +1041,7 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 
 **唯一约束**：`(scene_key, task_type)` 在当前 uid 内唯一，重复返回 **40902**。改 `scene_key` 或 `task_type` 视为新组合，若已存在同样 40902。
 
-**种子规则（D1 的关键）**：仅当 `scenes.json` **文件不存在**时，写入下表 7 项种子并把 `is_builtin=true`；**文件存在（哪怕 `items=[]`）绝不重新播种**，否则用户删不掉内置项。升级路径也不补种。
+**种子规则（D1 的关键）**：仅当 `scenes.json` **文件不存在**时，写入下表 8 项种子并把 `is_builtin=true`；**文件存在（哪怕 `items=[]`）绝不重新播种**，否则用户删不掉内置项。升级路径也不补种。
 
 | # | scene_key | scene_label | task_type | task_label |
 |---|---|---|---|---|
@@ -1050,8 +1052,9 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 | 5 | `development` | 开发 | `code_explain` | 代码解释 |
 | 6 | `development` | 开发 | `solution_design` | 方案设计 |
 | 7 | `general` | 通用 | `general` | 通用 |
+| 8 | `general` | 通用 | `prompt_polish` | 润色增强 |
 
-种子项的 `rules` 统一写 §15.1.2 的 `defaultRules`（等价 v1 工作规则 2–10）。
+种子项 1–7 的 `rules` 统一写 §15.1.2 的 `defaultRules`（等价 v1 工作规则 2–10）；第 8 项 `prompt_polish` 写 §15.1.2 的 `polishRules`，走段落式骨架。
 
 #### 15.1.2 System prompt 拆分（D2）
 
@@ -1089,7 +1092,32 @@ user message 模板同样固定（用户输入只出现在这里）：
 请按上述规则输出六节增强后的提示词。
 ```
 
-内置默认规则集 `defaultRules`（兜底与种子共用，逐字）：
+**骨架例外：`prompt_polish`（润色增强）走段落式骨架**。该 task_type 由 §15.1.1 第 8 项内置种子提供，固定骨架改为下方全文（逐字）；`{{RULES}}` 仍为唯一可编辑段、仍是一次性纯文本替换，user message 沿用独立模板。`ParseElements` 对该任务不执行，`elements` 落空且不报「格式不符」，增强结果按原文段落展示（流式与非流式、历史详情一致）。其余任务维持上方六节骨架不变。
+
+```text
+你是「提示词润色增强器」。你的唯一任务：把用户口语化、带情绪或含糊的原始需求，润色为一段客观、专业、可直接执行的提示词。不要替用户完成任务本身，只输出润色后的提示词。
+
+【当前场景】{{SCENE_LABEL}}（{{SCENE_KEY}}）
+【任务类型】{{TASK_LABEL}}
+
+【工作规则】
+{{RULES}}
+
+【输出格式】
+- 语言：与用户原始需求一致；技术术语、路径、命令、配置项保留原文。
+- 形态：一段或数段连贯自然语言，动作开头；不要六要素标题、编号列表、Markdown 代码块或表格。
+- 篇幅：100–400 字。
+- 只输出润色后的提示词本身，不要前言、解释、总结。
+```
+
+```text
+原始需求：
+<{{USER_INPUT}}>
+
+请按上述规则输出润色后的提示词。
+```
+
+内置默认规则集 `defaultRules`（兜底与种子 1–7 共用，逐字）：
 
 ```text
 1. ① 输入信息：列出完成任务所需的材料、数据与前置条件。用户没给但推断需要的，写「[假设] …」。
@@ -1101,6 +1129,18 @@ user message 模板同样固定（用户输入只出现在这里）：
 7. 缺失信息处理：不得反问用户。基于场景合理推断，但凡推断必须带 [假设] 或 [待确认]，禁止把推断写成既定事实。
 8. 禁止臆造：不得编造 API、库名、版本号或事实；不确定就写 [待确认]。
 9. 代码场景（scene=development）额外要求：在「④ 约束条件」写明目标语言/框架版本，用户未指定则写 [假设]；「⑥ 验收标准」必须包含可编译/可运行或边界用例覆盖相关条目。
+```
+
+内置规则集 `polishRules`（仅 `prompt_polish` 种子使用，逐字）：
+
+```text
+1. 去情绪与去口语：删除反问、抱怨、指责和语气词，改为客观陈述与明确指令。
+2. 动作化：把隐含诉求拆成有序动作，动词开头（检查、撤回、补充、核对、说明），每步可直接执行。
+3. 补约束：把「应该/不应该」改写为「必须/不要」；明确禁止事项，不留模糊空间。
+4. 补验收：结尾给出可核对的验证步骤，指名具体命令或文件，并说明预期结果与交付说明。
+5. 保留技术事实：路径、命令、配置项、工作流文件名原样保留，不改写、不臆造；不确定处写「[待确认] …」。
+6. 不反问、不臆造：不向用户提问，不编造 API、版本或事实；推断信息必须带 [假设] 或 [待确认]。
+7. 篇幅：润色后 100–400 字，一段或数段；不得输出六要素标题、编号列表、代码块或解释总结。
 ```
 
 **`rules` 校验（服务端，42208）**：
@@ -1121,7 +1161,7 @@ user message 模板同样固定（用户输入只出现在这里）：
 
 | 条件 | 处理 |
 |---|---|
-| `scenes.json` 不存在 | 写入 7 项种子（首次初始化）；同时本次请求按内置默认规则集放行 |
+| `scenes.json` 不存在 | 写入 8 项种子（首次初始化）；同时本次请求按内置默认规则集放行 |
 | `scenes.json` 存在但 `items=[]`（用户删光） | **不重新播种**，回落内置默认规则集 |
 | 文件损坏 / 版本不匹配 / 读取失败 | 不静默改写文件，回落内置默认规则集并提示 |
 | 命中组合的 `rules` 为空或全空白 | 该项回落到 `defaultRules`，组合仍然有效 |
@@ -1221,7 +1261,7 @@ user message 模板同样固定（用户输入只出现在这里）：
 | `openapi.yaml` 已有 v1 字段 | 未删、未改名、未改类型、未改语义；`openapi.yaml info.version` 由 1.0.0 → 1.1.0 仅表示文档增量，**HTTP 路径仍是 `/api/v1`** |
 | `ModelWrite` / `Model` | 只**追加**可选字段；旧请求体不带新字段照常工作，旧响应多出字段客户端忽略即可 |
 | `Capabilities` | 只追加 `thinking` / `custom_protocol`；`tools`/`images`/`multimodal`/`responses_api` 原样 |
-| `EnhanceRequest` | `scene`/`task_type` 由 enum 放宽为 string（**放宽而非收紧**）；v1 的 7 个组合值在未被删除时全部继续有效 |
+| `EnhanceRequest` | `scene`/`task_type` 由 enum 放宽为 string（**放宽而非收紧**）；v1 的 8 个组合值在未被删除时全部继续有效 |
 | 错误码 | 追加 `40902`/`42208`；`42207` 保留并扩展语义，未改数值；原有码不变 |
 | 数据文件 | 只**新增** `scenes.json`；`models.json`/`sessions/` 结构与内容不变，无需迁移 |
 | 破坏性变更 | **无**，因此不新增 `/api/v2/` |
@@ -1231,7 +1271,7 @@ user message 模板同样固定（用户输入只出现在这里）：
 
 > 本节**不并入 §12**，避免 `spec_check` 把「尚无代码」判成证据不足（当前 13/13 基线保持）。
 
-- [ ] `GET /api/v1/scenes` 首装返回 7 项种子；`POST/PATCH/DELETE` 全通；`(scene_key, task_type)` 重复返回 40902。
+- [ ] `GET /api/v1/scenes` 首装返回 8 项种子；`POST/PATCH/DELETE` 全通；`(scene_key, task_type)` 重复返回 40902。
 - [ ] 删除内置 `development/code_review` 后，引用该组合的增强请求返回 42207，历史列表仍显示原始标识字符串。
 - [ ] 删光全部组合后 `fallback=true`，且增强请求仍产出六节齐全结果（不是 42207）。
 - [ ] `rules` 改动后结果措辞变化；`rules` 含 `## ①` 或 `{{` 在 **v2.0** 下返回 42208——**v2.1 起该断言作废**（§16 解禁，改为「含六节标题/ `{{` 不报 42208 且原样注入」）。
@@ -1367,7 +1407,7 @@ user message 模板同样固定（用户输入只出现在这里）：
 | # | 待确认 | 推荐项 |
 |---|---|---|
 | Q1 | 生成端点的超时是否复用 enhance 的 60s 上限，还是单独设更短预算 | 复用非流式 60s（§6.5），避免新增配置项；实测过长再单独设 |
-| Q2 | `generate/scene` 生成的 `scene_key`/`task_type` 是否与内置 7 项冲突 | 生成端不查重（本契约写死），落库时由 40902 判定并提示用户改 key |
+| Q2 | `generate/scene` 生成的 `scene_key`/`task_type` 是否与内置 8 项冲突 | 生成端不查重（本契约写死），落库时由 40902 判定并提示用户改 key |
 | Q3 | 移动端断点值取 768px 还是 640px | 取 768px（与主流平板分界一致），写入 `DESIGN.md` 派生 token |
 | Q4 | 42209 的 message 是否回传模型原始输出片段 | 不回传（与上游错误一致只回安全摘要），仅指名字段，避免泄露/污染 |
 

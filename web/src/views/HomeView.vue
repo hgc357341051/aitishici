@@ -211,6 +211,7 @@ async function runEnhance() {
       :result="result"
       :error-text="errorText"
       :fallback-used="fallbackUsed"
+      :plain-text="taskType === 'prompt_polish'"
       @retry="runEnhance"
     />
   </div>

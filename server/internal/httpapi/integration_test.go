@@ -29,6 +29,22 @@ type fakeProvider struct {
 	mu     sync.Mutex
 	system string
 	model  model.ModelConfig
+	text   string // 非空时覆盖默认六节文本，用于段落式输出测试
+}
+
+func (f *fakeProvider) setText(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.text = text
+}
+
+func (f *fakeProvider) output() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.text != "" {
+		return f.text
+	}
+	return sixSectionText
 }
 
 func (f *fakeProvider) Protocol() string { return model.ProtocolOpenAI }
@@ -51,13 +67,13 @@ func (f *fakeProvider) captured() (string, model.ModelConfig) {
 
 func (f *fakeProvider) Complete(_ context.Context, cfg model.ModelConfig, sys, _ string) (string, model.Usage, error) {
 	f.capture(cfg, sys)
-	return sixSectionText, model.Usage{PromptTokens: 120, CompletionTokens: 380}, nil
+	return f.output(), model.Usage{PromptTokens: 120, CompletionTokens: 380}, nil
 }
 
 func (f *fakeProvider) Stream(ctx context.Context, cfg model.ModelConfig, sys, _ string) (<-chan provider.Chunk, error) {
 	f.capture(cfg, sys)
 	chunks := make(chan provider.Chunk, 4)
-	runes := []rune(sixSectionText)
+	runes := []rune(f.output())
 	cut := len(runes) / 2
 	go func() {
 		defer close(chunks)
