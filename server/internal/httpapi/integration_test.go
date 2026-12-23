@@ -29,7 +29,7 @@ type fakeProvider struct {
 	mu     sync.Mutex
 	system string
 	model  model.ModelConfig
-	text   string // 非空时覆盖默认六节文本，用于段落式输出测试
+	text   string // 非空时覆盖默认六节文本，用于非六节输出测试
 }
 
 func (f *fakeProvider) setText(text string) {

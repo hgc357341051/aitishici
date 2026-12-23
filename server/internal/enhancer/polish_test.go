@@ -7,7 +7,7 @@ import (
 	"promptenhancer/internal/model"
 )
 
-func TestBuildPromptPolishUsesParagraphSkeleton(t *testing.T) {
+func TestBuildPromptPolishUsesStandalonePrompt(t *testing.T) {
 	in := model.EnhanceRequest{
 		Input:    "fnOS 应用包的正式服务端二进制不应该提交吧？你打包是不对的，需要撤回过滤。",
 		Scene:    "general",
@@ -23,17 +23,26 @@ func TestBuildPromptPolishUsesParagraphSkeleton(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildPrompt: %v", err)
 	}
-	if !strings.Contains(sys, "提示词润色增强器") {
-		t.Fatalf("polish skeleton missing: %s", sys)
+	if sys != model.PolishRules {
+		t.Fatalf("polish system prompt must be rules verbatim: %s", sys)
 	}
-	if strings.Contains(sys, "## ① 输入信息") || strings.Contains(sys, "必须依次输出下列六节") {
-		t.Fatalf("polish skeleton must not include six-section headings: %s", sys)
+	if strings.Contains(sys, "## ① 输入信息") || strings.Contains(sys, "{{RULES}}") || strings.Contains(sys, "{{SCENE_LABEL}}") {
+		t.Fatalf("polish system prompt must not contain six-section headings or placeholders: %s", sys)
 	}
-	if !strings.Contains(sys, model.PolishRules) {
-		t.Fatalf("polish rules not injected: %s", sys)
+	if user != in.Input {
+		t.Fatalf("polish user prompt must be raw draft: %q", user)
 	}
-	if !strings.Contains(user, in.Input) || strings.Contains(user, "请按上述规则输出六节") {
-		t.Fatalf("polish user prompt wrong: %s", user)
+}
+
+func TestBuildPromptPolishEmptyRulesFallsBackToBuiltin(t *testing.T) {
+	in := model.EnhanceRequest{Input: "草稿", Scene: "general", TaskType: model.TaskTypePolish, ModelID: "m1"}
+	scene := model.ScenePrompt{SceneKey: "general", TaskType: model.TaskTypePolish, Rules: ""}
+	sys, user, err := BuildPrompt(in, scene)
+	if err != nil {
+		t.Fatalf("BuildPrompt: %v", err)
+	}
+	if sys != model.PolishRules || user != in.Input {
+		t.Fatalf("empty polish rules fallback wrong: sys=%q user=%q", sys, user)
 	}
 }
 
@@ -47,13 +56,13 @@ func TestBuildPromptOtherTasksKeepSixSectionSkeleton(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildPrompt: %v", err)
 	}
-	if !strings.Contains(sys, "## ① 输入信息") || strings.Contains(sys, "提示词润色增强器") {
+	if !strings.Contains(sys, "## ① 输入信息") || strings.Contains(sys, "你是提示词编辑器，不是回答问题的助手。") {
 		t.Fatalf("default six-section skeleton changed: %s", sys)
 	}
 }
 
 func TestPolishResultSkipsElementParsing(t *testing.T) {
-	// 段落式输出不含六节标题：ParseElements 会失败，但润色增强任务不应因此报格式不符。
+	// 润色输出不含六节标题：ParseElements 会失败，但润色增强任务不应因此报格式不符。
 	text := "请检查当前仓库和未提交改动，撤回误提交的服务端二进制文件；不要手动打包或重新提交二进制。最后核对 git status 和 diff，确认改动只包含源码或必要配置，并说明修正结果。"
 	if _, ok := ParseElements(text); ok {
 		t.Fatal("paragraph text unexpectedly parsed as six-section")

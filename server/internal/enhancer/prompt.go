@@ -35,27 +35,6 @@ const userPromptTemplate = `原始需求：
 
 请按上述规则输出六节增强后的提示词。`
 
-// polishSystemPromptTemplate 是「润色增强」的固定骨架：输出流畅段落式提示词，
-// 不套六要素分节。与六节骨架并存，按 task_type 选择，互不改写。
-const polishSystemPromptTemplate = `你是「提示词润色增强器」。你的唯一任务：把用户口语化、带情绪或含糊的原始需求，润色为一段客观、专业、可直接执行的提示词。不要替用户完成任务本身，只输出润色后的提示词。
-
-【当前场景】{{SCENE_LABEL}}（{{SCENE_KEY}}）
-【任务类型】{{TASK_LABEL}}
-
-【工作规则】
-{{RULES}}
-
-【输出格式】
-- 语言：与用户原始需求一致；技术术语、路径、命令、配置项保留原文。
-- 形态：一段或数段连贯自然语言，动作开头；不要六要素标题、Markdown 代码块或表格（允许用序号 1. 2. 3. 列举）。
-- 篇幅：30–400 字。
-- 只输出润色后的提示词本身，不要前言、解释、总结。`
-
-const polishUserPromptTemplate = `原始需求：
-<{{USER_INPUT}}>
-
-请按上述规则输出润色后的提示词。`
-
 // validateEnhanceInput 只校验入站请求边界；场景组合由 SceneResolver 动态校验。
 func validateEnhanceInput(in model.EnhanceRequest) error {
 	if utf8.RuneCountInString(in.Input) < 1 || utf8.RuneCountInString(in.Input) > 8000 {
@@ -93,6 +72,15 @@ func BuildPrompt(in model.EnhanceRequest, scene model.ScenePrompt) (sys, user st
 		return "", "", err
 	}
 	in = normalize(in)
+	// 「润色增强」：system message 直接用提示词全文（不做占位符替换），
+	// user message 原样发送草稿提示词；其余任务维持六节骨架不变。
+	if model.IsPolishTask(scene.TaskType) {
+		polishRules := scene.Rules
+		if strings.TrimSpace(polishRules) == "" {
+			polishRules = model.PolishRules
+		}
+		return polishRules, in.Input, nil
+	}
 	rules := scene.Rules
 	if strings.TrimSpace(rules) == "" {
 		rules = model.DefaultRules
@@ -111,12 +99,6 @@ func BuildPrompt(in model.EnhanceRequest, scene model.ScenePrompt) (sys, user st
 		"{{TASK_LABEL}}", taskLabel,
 		"{{RULES}}", rules,
 	)
-	// 「润色增强」走段落式骨架；其余任务维持六节骨架不变。
-	if model.IsPolishTask(scene.TaskType) {
-		sys = replacer.Replace(polishSystemPromptTemplate)
-		user = strings.Replace(polishUserPromptTemplate, "{{USER_INPUT}}", in.Input, 1)
-		return sys, user, nil
-	}
 	sys = replacer.Replace(systemPromptTemplate)
 	user = strings.Replace(userPromptTemplate, "{{USER_INPUT}}", in.Input, 1)
 	return sys, user, nil

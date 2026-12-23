@@ -275,7 +275,7 @@ func TestPolishEnhanceUsesParagraphSkeletonAndNoFormatNotice(t *testing.T) {
 		t.Fatalf("elements should be empty for polish: %+v", result.Elements)
 	}
 	sys, _ := fake.captured()
-	if !strings.Contains(sys, "提示词润色增强器") || strings.Contains(sys, "## ① 输入信息") {
-		t.Fatalf("polish skeleton not used: %s", sys)
+	if sys != model.PolishRules {
+		t.Fatalf("polish system prompt not used verbatim: %s", sys)
 	}
 }

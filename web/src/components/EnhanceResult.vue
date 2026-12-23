@@ -13,7 +13,7 @@ const props = defineProps<{
   result: EnhanceResult | null
   errorText: string
   fallbackUsed?: boolean
-  /** 润色增强走段落式输出，不套六要素；为 true 时不显示格式不符警告。 */
+  /** 润色增强输出改写后的提示词正文，不套六要素；为 true 时不显示格式不符警告。 */
   plainText?: boolean
 }>()
 const emit = defineEmits<{ retry: [] }>()
