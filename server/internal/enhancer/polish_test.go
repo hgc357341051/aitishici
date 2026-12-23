@@ -7,6 +7,14 @@ import (
 	"promptenhancer/internal/model"
 )
 
+func expectedPolishSystem(label, sceneKey, taskLabel string) string {
+	return strings.NewReplacer(
+		"{{SCENE_LABEL}}", label,
+		"{{SCENE_KEY}}", sceneKey,
+		"{{TASK_LABEL}}", taskLabel,
+	).Replace(model.PolishRules)
+}
+
 func TestBuildPromptPolishUsesStandalonePrompt(t *testing.T) {
 	in := model.EnhanceRequest{
 		Input:    "fnOS 应用包的正式服务端二进制不应该提交吧？你打包是不对的，需要撤回过滤。",
@@ -23,11 +31,11 @@ func TestBuildPromptPolishUsesStandalonePrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildPrompt: %v", err)
 	}
-	if sys != model.PolishRules {
-		t.Fatalf("polish system prompt must be rules verbatim: %s", sys)
+	if sys != expectedPolishSystem("通用", "general", "润色增强") {
+		t.Fatalf("polish system prompt mismatch: %s", sys)
 	}
 	if strings.Contains(sys, "## ① 输入信息") || strings.Contains(sys, "{{RULES}}") || strings.Contains(sys, "{{SCENE_LABEL}}") {
-		t.Fatalf("polish system prompt must not contain six-section headings or placeholders: %s", sys)
+		t.Fatalf("polish system prompt must not contain six-section headings or unreplaced placeholders: %s", sys)
 	}
 	if user != in.Input {
 		t.Fatalf("polish user prompt must be raw draft: %q", user)
@@ -36,12 +44,12 @@ func TestBuildPromptPolishUsesStandalonePrompt(t *testing.T) {
 
 func TestBuildPromptPolishEmptyRulesFallsBackToBuiltin(t *testing.T) {
 	in := model.EnhanceRequest{Input: "草稿", Scene: "general", TaskType: model.TaskTypePolish, ModelID: "m1"}
-	scene := model.ScenePrompt{SceneKey: "general", TaskType: model.TaskTypePolish, Rules: ""}
+	scene := model.ScenePrompt{SceneKey: "general", SceneLabel: "通用", TaskType: model.TaskTypePolish, TaskLabel: "润色增强", Rules: ""}
 	sys, user, err := BuildPrompt(in, scene)
 	if err != nil {
 		t.Fatalf("BuildPrompt: %v", err)
 	}
-	if sys != model.PolishRules || user != in.Input {
+	if sys != expectedPolishSystem("通用", "general", "润色增强") || user != in.Input {
 		t.Fatalf("empty polish rules fallback wrong: sys=%q user=%q", sys, user)
 	}
 }

@@ -1092,7 +1092,7 @@ user message 模板同样固定（用户输入只出现在这里）：
 请按上述规则输出六节增强后的提示词。
 ```
 
-**骨架例外：`prompt_polish`（润色增强）走独立提示词全文**。该 task_type 由 §15.1.1 第 8 项内置种子提供：system message 直接取下方 `polishRules` 全文（即该种子项的 `rules`，为空时回落内置 `polishRules`），不做占位符替换、不注入场景/任务元信息；user message 为 `{{USER_INPUT}}` 原样草稿文本，不包标签、不加指令后缀。`ParseElements` 对该任务不执行，`elements` 落空且不报「格式不符」，增强结果按原文段落展示（流式与非流式、历史详情一致）。其余任务维持上方六节骨架不变。
+**骨架例外：`prompt_polish`（润色增强）走独立提示词全文**。该 task_type 由 §15.1.1 第 8 项内置种子提供：system message 取下方 `polishRules` 全文（即该种子项的 `rules`，为空时回落内置 `polishRules`），仅替换 `{{SCENE_LABEL}}`、`{{SCENE_KEY}}`、`{{TASK_LABEL}}` 三个场景/任务占位符，不注入 `{{RULES}}`；user message 为 `{{USER_INPUT}}` 原样草稿文本，不包标签、不加指令后缀。`ParseElements` 对该任务不执行，`elements` 落空且不报「格式不符」，增强结果按原文段落展示（流式与非流式、历史详情一致）。其余任务维持上方六节骨架不变。
 
 内置默认规则集 `defaultRules`（兜底与种子 1–7 共用，逐字）：
 
@@ -1113,6 +1113,10 @@ user message 模板同样固定（用户输入只出现在这里）：
 ```text
 你是提示词编辑器，不是回答问题的助手。
 用户消息是一份稍后会发给另一个 AI 的「草稿提示词」。你的唯一任务是改写这份草稿，让另一个 AI 更容易理解——提升清晰度、具体性、结构和可执行细节。
+
+【当前场景】{{SCENE_LABEL}}（{{SCENE_KEY}}）
+【任务类型】{{TASK_LABEL}}
+
 硬性规则：
 - 不要回答草稿、不要解题、不要提供草稿所要求的内容。
 - 不要添加解释、问候或元评论。

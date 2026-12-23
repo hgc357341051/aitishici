@@ -72,19 +72,6 @@ func BuildPrompt(in model.EnhanceRequest, scene model.ScenePrompt) (sys, user st
 		return "", "", err
 	}
 	in = normalize(in)
-	// 「润色增强」：system message 直接用提示词全文（不做占位符替换），
-	// user message 原样发送草稿提示词；其余任务维持六节骨架不变。
-	if model.IsPolishTask(scene.TaskType) {
-		polishRules := scene.Rules
-		if strings.TrimSpace(polishRules) == "" {
-			polishRules = model.PolishRules
-		}
-		return polishRules, in.Input, nil
-	}
-	rules := scene.Rules
-	if strings.TrimSpace(rules) == "" {
-		rules = model.DefaultRules
-	}
 	label := scene.SceneLabel
 	if label == "" {
 		label = "通用"
@@ -92,6 +79,24 @@ func BuildPrompt(in model.EnhanceRequest, scene model.ScenePrompt) (sys, user st
 	taskLabel := scene.TaskLabel
 	if taskLabel == "" {
 		taskLabel = "通用"
+	}
+	// 「润色增强」：以提示词全文为骨架，仅替换场景/任务类型占位符，
+	// 不注入 {{RULES}}；user message 原样发送草稿提示词。
+	if model.IsPolishTask(scene.TaskType) {
+		polishRules := scene.Rules
+		if strings.TrimSpace(polishRules) == "" {
+			polishRules = model.PolishRules
+		}
+		replacer := strings.NewReplacer(
+			"{{SCENE_LABEL}}", label,
+			"{{SCENE_KEY}}", scene.SceneKey,
+			"{{TASK_LABEL}}", taskLabel,
+		)
+		return replacer.Replace(polishRules), in.Input, nil
+	}
+	rules := scene.Rules
+	if strings.TrimSpace(rules) == "" {
+		rules = model.DefaultRules
 	}
 	replacer := strings.NewReplacer(
 		"{{SCENE_LABEL}}", label,

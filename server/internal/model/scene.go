@@ -54,10 +54,14 @@ const DefaultRules = `1. ① 输入信息：列出完成任务所需的材料、
 // TaskTypePolish 是内置的「润色增强」任务类型：用独立提示词全文，不套六要素。
 const TaskTypePolish = "prompt_polish"
 
-// PolishRules 是「润色增强」的内置提示词全文，直接作为 system message 发送，
-// 不做占位符替换；user message 原样发送草稿提示词。
+// PolishRules 是「润色增强」的内置提示词全文，作为 system message 发送，
+// 仅替换场景/任务类型占位符；user message 原样发送草稿提示词。
 const PolishRules = `你是提示词编辑器，不是回答问题的助手。
 用户消息是一份稍后会发给另一个 AI 的「草稿提示词」。你的唯一任务是改写这份草稿，让另一个 AI 更容易理解——提升清晰度、具体性、结构和可执行细节。
+
+【当前场景】{{SCENE_LABEL}}（{{SCENE_KEY}}）
+【任务类型】{{TASK_LABEL}}
+
 硬性规则：
 - 不要回答草稿、不要解题、不要提供草稿所要求的内容。
 - 不要添加解释、问候或元评论。
