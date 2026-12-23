@@ -138,7 +138,7 @@ func TestProviderRequestIgnoresNewModelFields(t *testing.T) {
 		"max_input_tokens": 262144, "max_output_tokens": 65536,
 	})
 	status, data := request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
-		"input": "写个排序函数", "scene": "general", "task_type": "general", "model_id": id,
+		"input": "写个排序函数", "scene": "development", "task_type": "code_generate", "model_id": id,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("enhance status=%d body=%s", status, data)
@@ -181,7 +181,7 @@ func TestAnthropicRequestIgnoresNewModelFields(t *testing.T) {
 		"max_input_tokens": 262144, "max_output_tokens": 65536,
 	})
 	status, data := request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
-		"input": "写个排序函数", "scene": "general", "task_type": "general", "model_id": id,
+		"input": "写个排序函数", "scene": "development", "task_type": "code_generate", "model_id": id,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("anthropic enhance status=%d body=%s", status, data)
@@ -223,7 +223,7 @@ func TestResponsesAPIV1BranchPreserved(t *testing.T) {
 		"max_input_tokens": 262144, "max_output_tokens": 65536,
 	})
 	status, data := request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
-		"input": "写个排序函数", "scene": "general", "task_type": "general", "model_id": id,
+		"input": "写个排序函数", "scene": "development", "task_type": "code_generate", "model_id": id,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("responses enhance status=%d body=%s", status, data)

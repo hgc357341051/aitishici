@@ -125,13 +125,13 @@ func (s *SceneService) Delete(uid, id string) error {
 	return mapSceneStoreError(err)
 }
 
-// Resolve 实现 enhancer.SceneResolver：动态匹配组合；不可用时回落默认规则集。
+// Resolve 实现 enhancer.SceneResolver：动态匹配组合；不可用时回落对应内置规则模板。
 func (s *SceneService) Resolve(uid, sceneKey, taskType string) (model.ScenePrompt, error) {
 	if sceneKey == "" {
 		sceneKey = "general"
 	}
 	if taskType == "" {
-		taskType = "general"
+		taskType = model.TaskTypeEnhance
 	}
 	snap, err := s.store.Load(uid)
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *SceneService) Resolve(uid, sceneKey, taskType string) (model.ScenePromp
 			rules := item.Rules
 			fallback := snap.Fallback
 			if strings.TrimSpace(rules) == "" || model.ValidateSceneRules(rules) != nil {
-				rules = model.DefaultRules
+				rules = model.BuiltinRulesFor(item.TaskType)
 				fallback = true
 			}
 			return model.ScenePrompt{
@@ -160,9 +160,20 @@ func (s *SceneService) Resolve(uid, sceneKey, taskType string) (model.ScenePromp
 }
 
 func defaultPrompt(sceneKey, taskType string) model.ScenePrompt {
+	sceneLabel := "通用"
+	if sceneKey == "development" {
+		sceneLabel = "开发"
+	}
+	taskLabel := "通用"
+	switch taskType {
+	case model.TaskTypePolish:
+		taskLabel = "润色增强"
+	case model.TaskTypeEnhance:
+		taskLabel = "提示词增强"
+	}
 	return model.ScenePrompt{
-		SceneKey: sceneKey, SceneLabel: "通用", TaskType: taskType, TaskLabel: "通用",
-		Rules: model.DefaultRules, Fallback: true,
+		SceneKey: sceneKey, SceneLabel: sceneLabel, TaskType: taskType, TaskLabel: taskLabel,
+		Rules: model.BuiltinRulesFor(taskType), Fallback: true,
 	}
 }
 

@@ -86,7 +86,7 @@ func (s *Scenes) writeLocked(uid string, f ScenesFile) error {
 	return WriteFileAtomic(s.path(uid), data, 0600)
 }
 
-// seedLocked 仅在「文件不存在」时写入 7 项种子；文件存在（含 items=[]）绝不补种。
+// seedLocked 仅在「文件不存在」时写入 BuiltinSceneSpecs() 的种子；文件存在（含 items=[]）绝不补种。
 func (s *Scenes) seedLocked(uid string) (ScenesFile, error) {
 	f := ScenesFile{Version: 1, Items: []model.Scene{}}
 	now := time.Now().Format(time.RFC3339)

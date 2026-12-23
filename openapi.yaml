@@ -168,7 +168,7 @@ paths:
       operationId: listScenes
       description: |
         fallback=true 表示 scenes.json 缺失/为空/损坏或工作规则为空，服务端已回落到内置默认规则集；
-        此时增强请求仍可用（等价于内置 general/general 组合），不返回 42207。
+        此时增强请求仍可用（按 task_type 回落内置模板，空 task_type 等价 general/prompt_enhance），不返回 42207。
       responses:
         '200':
           description: 成功
@@ -791,7 +791,7 @@ components:
           type: boolean
           description: |
             true = 内置默认规则集兜底生效（文件缺失/为空/损坏，或全部 rules 为空）。
-            此时 items 可为空数组，但增强请求仍可用（等价于内置 general/general）。
+            此时 items 可为空数组，但增强请求仍可用（按 task_type 回落内置模板，空 task_type 等价 general/prompt_enhance）。
 
     Elements:
       type: object

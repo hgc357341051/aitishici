@@ -57,9 +57,9 @@
   - `model_name` UI 占位：`输入模型参数值，例如 gpt-4o 或 openai/gpt-4o`。
 - `Model`：同上但 `api_key` 换成 `api_key_masked`；另有 `id`/`created_at`/`updated_at`；v2.0 回传新增字段。
 - `Scene` / `SceneWrite`（v2.0）：`id`、`scene_key`、`scene_label`、`task_type`、`task_label`、`rules`(工作规则，0–8000 字符)、`is_builtin`(只读)、`created_at`、`updated_at`；落 `users/u_<uid>/scenes.json`。唯一约束 `(scene_key, task_type)`，重复 40902。**v2.1 起 `rules` 内容格式完全不限**：可含六节标题字面量与 `{{`，8000 仅为资源上限，不再触发 42208。**解禁范围严格限于 `rules`**：`scene_label` / `task_label` 作为骨架显示名，仍禁止 `## ①`…`## ⑥` 标题字面量、`{{` 占位符与换行，非法返回 42208（见 `validateLabel`）；AI 生成回填 label 后前端即时校验，避免保存时被后端拒。
-- `GenerateSceneRequest` / `GenerateSceneResult`（v2.1）：请求 `description`(1–2000)、`model_id`；响应 `scene_key`/`task_type`(均 `^[a-z][a-z0-9_]{1,63}$`)、`scene_label`/`task_label`(1–30)、`rules`(原样回填，格式不限)。服务端不落盘，用户确认后再 `POST /api/v1/scenes`。
+- `GenerateSceneRequest` / `GenerateSceneResult`（v2.1，v2.4 调整 rules 来源）：请求 `description`(1–2000)、`model_id`；响应 `scene_key`/`task_type`(均 `^[a-z][a-z0-9_]{1,63}$`)、`scene_label`/`task_label`(1–30)、`rules`(服务端按 `BuiltinRulesFor(task_type)` 填充内置模板，不依赖 AI 输出或外部规则)。服务端不落盘，用户确认后再 `POST /api/v1/scenes`。
 - `GenerateRulesRequest` / `GenerateRulesResult`（v2.1）：请求 `description`(1–2000)、`model_id`，可选上下文 `scene_key`/`task_type`(≤64)、`scene_label`/`task_label`(≤30)；响应 `rules`(纯文本，服务端不改写、不加标题、不套模板、不截断语义)。
-- `EnhanceRequest`：`input`(1–8000)、`scene`、`task_type`、`model_id`、`stream`。**v2.0 起 scene/task_type 由 `GET /api/v1/scenes` 动态校验，写死枚举取消**；字段类型/必填性不变，v1 的 9 个组合值仍有效（未被删除时）；引用已删除组合返回 42207。
+- `EnhanceRequest`：`input`(1–8000)、`scene`、`task_type`、`model_id`、`stream`。**v2.0 起 scene/task_type 由 `GET /api/v1/scenes` 动态校验，写死枚举取消**；字段类型/必填性不变，v2.4 的内置 9 个组合值仍有效（未被删除时）；引用已删除组合返回 42207。
 - `EnhanceResult`：`id`/`enhanced`/`elements`(六要素)/`usage`/`created_at`。
 - `SessionSummary.scene` / `task_type` 是写入时的原始字符串；组合被删后前端原样展示标识，不报错、不丢原文。
 - SSE 事件：`{"type":"delta","text":...}` / `{"type":"done","id":...,"elements":...,"usage":...}` / `{"type":"error","code":...,"message":...}`，以 `data: [DONE]` 收尾。
@@ -89,11 +89,9 @@
 ## v2.0 增量契约（场景与模板）
 
 - **动态校验**：`POST /api/v1/enhance` 与 `/enhance/stream` 的 `scene`/`task_type` 不再对照写死枚举，改为对照 `scenes.json` 的 `(scene_key, task_type)`。缺失/已删除 → 42207，message 指名具体组合。
-- **兜底（必须实现）**：`scenes.json` 缺失、为空、损坏，或命中项 `rules` 为空时，服务端回落到**内置默认规则集**（等价于 v1 的工作规则 2–10），`GET /api/v1/scenes` 返回 `fallback:true`；增强请求继续可用，**绝不允许因为用户删光内置项而全变 42207**。文件存在但 `items=[]` 不自动重新播种（否则用户删不掉）。
-- **固定骨架**：角色定义、`## ①`…`## ⑥` 六个标题与顺序、输出格式/篇幅/语言约束、user message 模板由服务端固定，用户不可编辑。用户只编辑 `rules`（工作规则段），经 `{{RULES}}` 占位注入。`ParseElements` 契约不变。
-- **v2.2 / v2.3 独立提示词例外**：内置 `general/prompt_polish`（润色增强）与 `general/prompt_enhance`（提示词增强）不套六要素骨架，跳过 `ParseElements`，`elements` 落空且不报「格式不符」，前端按原文展示。API 形状（`EnhanceResult`、`Session`、`elements` 字段）不变，其余 7 项仍走六节骨架。
-  - `prompt_polish`：以 `rules` 全文作为 system message（空时回落内置 `polishRules`），仅替换场景/任务类型占位符、不注入 `{{RULES}}`；user message 原样发送草稿提示词。
-  - `prompt_enhance`：以 `rules` 英文模板全文（空时回落内置 `enhanceRules`）按 `USER INPUT:` 拆成 system/user；system 为角色定义附场景/任务类型元信息，user 为 `USER INPUT:` 起整段，其中 `{{ 用户输入的内容 }}` 一次性纯文本替换为输入原文，不二次展开。
+- **兜底（必须实现）**：`scenes.json` 缺失、为空、损坏，或命中项 `rules` 为空时，服务端按 `BuiltinRulesFor(task_type)` 回落到对应内置模板，`GET /api/v1/scenes` 返回 `fallback:true`；增强请求继续可用，**绝不允许因为用户删光内置项而全变 42207**。文件存在但 `items=[]` 不自动重新播种（否则用户删不掉）。
+- **v2.4 统一提示词模板**：三套内置模板 `DefaultRules` / `PolishRules` / `EnhanceRules` 以 `EnhanceRules` 为基准，移除 `{{SCENE_LABEL}}`/`{{SCENE_KEY}}`/`{{TASK_LABEL}}`/`{{RULES}}`/`{{USER_INPUT}}` 占位符，统一以 `USER INPUT:` 分隔 system/user，并以 `{{ 用户输入的内容 }}` 作为唯一输入嵌入占位符。`BuildPrompt` 按该标记一次性纯文本替换，不二次展开；`ParseElements` 契约不变。
+- **v2.4 种子精简**：删除 `general/general` 内置项，新增 `development/prompt_enhance`（标签「通用」），保留 `general/prompt_polish`（润色增强）与 `general/prompt_enhance`（提示词增强），共 9 项；`scene`/`task_type` 空值回落 `general`/`prompt_enhance`。非六要素任务（`prompt_polish`、`prompt_enhance`）跳过 `ParseElements`、`elements` 落空且不报「格式不符」，前端按原文展示；API 形状（`EnhanceResult`、`Session`、`elements` 字段）不变。
 - **rules 边界（v2.0 原文，v2.1 已推翻格式限制）**：v2.0 曾禁止六节标题字面量与 `{{` 占位符；**v2.1 起该格式限制解除**，仅保留长度 ≤8000 的资源上限（超长仍 42208）。服务端始终不把 `rules` 拼进可执行位置，只作为纯文本注入。见下方 v2.1 章节与 SPEC §16。
 - **归属与并发**：与 models/sessions 一致，按 `X-Trim-Userid` 分目录，原子替换 + 文件锁；跨 uid 访问返回 404。
 - **历史兜底**：会话与列表里的 `scene`/`task_type` 永不回填；组合被删后前端展示原始标识字符串。
@@ -117,7 +115,7 @@
 
 - 服务端要求模型只输出一个严格 JSON 对象；先剥掉 markdown 代码块围栏（```json … ```），再解析。
 - 逐字段校验：`scene_key` / `task_type` 匹配 `^[a-z][a-z0-9_]{1,63}$`；`scene_label` / `task_label` 为 1–30 字符；`rules` 为字符串。
-- 字段缺失、类型错误、格式不符、JSON 解析失败 → **42209**，message 指名字段；**禁止静默兜底、禁止编造字段、禁止用内置种子代替**。模型输出不保证可用，用户可编辑后再保存。
+- 字段缺失、类型错误、格式不符、JSON 解析失败 → **42209**，message 指名字段；**禁止静默兜底、禁止编造字段、禁止用内置种子代替标识字段**。解析成功后 `data.rules` 由服务端覆盖为 `BuiltinRulesFor(task_type)`（v2.4 起配置内置 Rules，不依赖模型输出或外部规则），用户可编辑标识字段后再保存。
 
 **3. `generate/rules` 的输出契约（原样返回）**
 
@@ -128,7 +126,7 @@
 
 - v2.0 的 `42208` 曾禁止 `rules` 含 `## ①`…`## ⑥` 标题字面量与 `{{` 占位符；**v2.1 起删除该禁用判定**（服务端 `ValidateSceneRules` 与前端 `RULES_FORBIDDEN` 及即时校验同步取消）。
 - `rules` 仅保留 `maxLength: 8000` 作为**资源上限**（超长仍 42208），不再是格式约束。
-- 服务端 system prompt 的固定骨架与 `ParseElements` **不动**：`rules` 经 `strings.NewReplacer` 一次性纯文本替换 `{{RULES}}`，含六节标题也不会改写骨架结构、不做二次展开。
+- `ParseElements` 固定 `headings` 不变。注：v2.4 起 `{{RULES}}` 注入与固定六节骨架已由上文「统一提示词模板」取代，`rules` 即完整模板全文，按 `USER INPUT:` 拆分并替换 `{{ 用户输入的内容 }}`，仍不做二次展开。
 
 ## 实现注记（后端可追加，不改契约）
 

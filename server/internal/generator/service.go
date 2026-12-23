@@ -48,7 +48,13 @@ func (s *Service) GenerateScene(parent context.Context, uid string, in model.Gen
 	if err != nil {
 		return out, normalizeProviderError(err)
 	}
-	return parseSceneGeneration(text)
+	out, err = parseSceneGeneration(text)
+	if err != nil {
+		return out, err
+	}
+	// AI 生成场景模板一律配置内置 Rules，不依赖模型输出或外部规则。
+	out.Rules = model.BuiltinRulesFor(out.TaskType)
+	return out, nil
 }
 
 // GenerateRules 生成工作规则纯文本；输出原样返回，服务端不改写、不加标题、不套模板。

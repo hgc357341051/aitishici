@@ -630,6 +630,8 @@ data: [DONE]
 
 ### 7.1 System Prompt 模板 v1（服务端内置，版本化；v2.0 降级为内置默认规则集）
 
+> 历史段落（v1 模板，v2.4 起已移除 `{{SCENE_LABEL}}`/`{{SCENE_KEY}}`/`{{TASK_LABEL}}` 占位符，统一以 `{{ 用户输入的内容 }}` 作输入嵌入点，见 §15.1.2）。
+
 变量：`{{SCENE_LABEL}}`、`{{SCENE_KEY}}`、`{{TASK_LABEL}}`，服务端替换；用户输入作为 **user message**，不放进 system prompt（便于缓存）。
 
 ```
@@ -676,7 +678,7 @@ user message:
 | `development` | `code_review` | 代码审查 | 六节 |
 | `development` | `code_explain` | 代码解释 | 六节 |
 | `development` | `solution_design` | 方案设计 | 六节 |
-| `general` | `general` | 通用 | 六节 |
+| `development` | `prompt_enhance` | 通用 | **独立提示词**（不套六要素，见 §15.1.2） |
 | `general` | `prompt_polish` | 润色增强 | **独立提示词**（不套六要素，见 §15.1.2） |
 | `general` | `prompt_enhance` | 提示词增强 | **独立提示词**（不套六要素，见 §15.1.2） |
 
@@ -986,6 +988,7 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 | **v2.0** | **2026-12-10** | **范围变更 · Phase 1 契约先行**。用户新增需求按 4 项已确认决策（D1 内置 7 项可自由增删改 / D2 工作规则可编辑、六节标题服务端固定 / D3 模型新增字段仅作标记 / D4 desc 内联 data URI 赞赏码）冻结契约：新增 §15（场景与模板 CRUD、`scenes.json` 种子与兜底、system prompt 拆分、模型字段扩展、UI/menu/关于页契约、manifest 定值与待确认项）；`openapi.yaml` 增 5 端点 / 3 参数 / 2 响应 / 4 schema 并升 document version 1.1.0；`API.md` 同步端点、字段、错误码 40902/42208 与 42207 语义；`package/manifest` 设 maintainer/distributor=hgc357341051、移除 URL 行、desc 内联 16331 字符 WebP data URI。**v1 端点、字段名、类型、语义一律未改**；就地更新 §1.2 / §5.4 / §6.2 / §6.4 / §7 / §8.1 / §10 / §11 / §12 / §13 | 高见远 |
 | **v2.1** | **2026-12-11** | **范围变更 · AI 辅助生成与规则解禁**。新增 §16：两个 AI 生成端点（`POST /api/v1/generate/scene`、`POST /api/v1/generate/rules`，双前缀注册）、错误码 42209、**解除 v2.0 对 `rules` 的格式限制**（六节标题字面量与 `{{` 不再禁用，仅保留 8000 字符资源上限）、全应用移动端自适应 UI 契约；`openapi.yaml` 增 2 path / 4 schema / 2 响应并升 document version 1.2.0；`API.md` 同步八维、端点、字段、错误码；新建 ADR-0006 记录对 v2.0 D2 子约束的推翻。**v1/v2 既有端点、字段名、类型、语义未改**；就地更新 §6.4 / §15.1.2 / §15.6 | 高见远 |
 | **v2.2** | **2026-12-22** | **范围变更 · 新增内置任务「润色增强」**。种子 7→8，新增 `general/prompt_polish`（润色增强）及其内置 `polishRules`；该任务以 `polishRules` 全文直接作为 system message、user message 原样发送草稿，不套六要素骨架，`ParseElements` 跳过、结果按原文展示，前端流式/历史详情均不误报格式不符；其余 7 项六节骨架、所有 v1/v2 端点、字段名、类型、语义一律未改。就地更新 §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.10 | 高见远 |
+| **v2.4** | **2026-12-23** | **范围变更 · 统一内置提示词模板与场景精简**。删除 `general/general` 内置项，新增 `development/prompt_enhance`（标签「通用」），种子维持 9 项；从 `DefaultRules`/`EnhanceRules`/`PolishRules` 移除 `{{SCENE_LABEL}}`/`{{SCENE_KEY}}`/`{{TASK_LABEL}}`/`{{RULES}}`/`{{USER_INPUT}}` 占位符，统一以 `USER INPUT:` 分隔并以 `{{ 用户输入的内容 }}` 作输入嵌入占位符；`BuildPrompt` 统一拆分与替换，`BuiltinRulesFor` 按 task_type 回落；`generate/scene` 产出模板一律配置内置 Rules，不依赖外部规则；就地更新 §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.2 / §16.3 / §16.4 | 高见远 |
 | **v2.3** | **2026-12-23** | **范围变更 · 新增内置任务「提示词增强」**。种子 8→9，新增 `general/prompt_enhance`（提示词增强）及其内置 `enhanceRules` 英文模板；以 `USER INPUT:` 为界拆成 system/user，`{{ 用户输入的内容 }}` 一次性纯文本替换，附加场景/任务类型元信息；不套六要素、跳过 `ParseElements`、结果按原文展示；其余 7 项六节骨架与 `prompt_polish`、所有 v1/v2 端点、字段名、类型、语义一律未改。就地更新 §3 / §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.10 | 高见远 |
 
 ---
@@ -1053,21 +1056,24 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 | 4 | `development` | 开发 | `code_review` | 代码审查 |
 | 5 | `development` | 开发 | `code_explain` | 代码解释 |
 | 6 | `development` | 开发 | `solution_design` | 方案设计 |
-| 7 | `general` | 通用 | `general` | 通用 |
+| 7 | `development` | 开发 | `prompt_enhance` | 通用 |
 | 8 | `general` | 通用 | `prompt_polish` | 润色增强 |
 | 9 | `general` | 通用 | `prompt_enhance` | 提示词增强 |
 
-种子项 1–7 的 `rules` 统一写 §15.1.2 的 `defaultRules`（等价 v1 工作规则 2–10）；第 8 项 `prompt_polish` 写 §15.1.2 的 `polishRules`，第 9 项 `prompt_enhance` 写 §15.1.2 的 `enhanceRules`，两者均为独立提示词全文。
+`general/general` 已删除：通用场景只保留有效的润色/提示词增强任务。种子项 1–6 的 `rules` 写 §15.1.2 的 `defaultRules`；第 8 项 `prompt_polish` 写 `polishRules`；第 7、9 项 `prompt_enhance` 写 `enhanceRules`。全部种子自带内置模板全文，`prompt_enhance` 按 `(scene_key, task_type)` 区分：开发场景标签「通用」，通用场景标签「提示词增强」。
 
-#### 15.1.2 System prompt 拆分（D2）
+#### 15.1.2 统一提示词模板（v2.4 取代 D2 的固定骨架 + 注入段）
 
-拆成**服务端固定骨架**（不可编辑）与**可编辑工作规则段**两段。固定骨架全文（逐字，实现者照抄）：
+所有内置模板以 `enhanceRules` 为基准，移除 `{{SCENE_LABEL}}` / `{{SCENE_KEY}}` / `{{TASK_LABEL}}` 与 `{{RULES}}` 占位符，统一以 `USER INPUT:` 分隔 system 与 user 两段，并以 `{{ 用户输入的内容 }}`（常量 `UserInputPlaceholder`）作为唯一用户输入嵌入占位符。
+
+**组装流程（`BuildPrompt`）**：取 `scene.Rules`（空时按 `task_type` 回落 `BuiltinRulesFor`），按 `USER INPUT:` 一次性切成 system 段与 user 段；user 段将 `{{ 用户输入的内容 }}` 一次性纯文本替换为输入原文，不做二次模板展开。自定义规则未写 `USER INPUT:` 时，整段作 system、输入原文作 user，并清除 system 中遗留的输入占位符。`prompt_polish` 与 `prompt_enhance` 不执行 `ParseElements`（输出改写后的提示词正文，不报「格式不符」），其余任务照常解析六要素。
+
+**`rules` 校验（服务端，42208）**：仅保留 8000 字符资源上限；格式完全解禁（v2.1 起允许六节标题与 `{{` 字面量）。
+
+内置默认模板 `defaultRules`（种子 1–6 与未知 task_type 回落）：
 
 ```text
 你是「提示词结构增强器」。你的唯一任务：把用户给出的一句模糊需求，改写为一份清晰、可执行、易理解的提示词。不要替用户完成任务本身，只输出增强后的提示词。
-
-【当前场景】{{SCENE_LABEL}}（{{SCENE_KEY}}）
-【任务类型】{{TASK_LABEL}}
 
 【输出章节】必须依次输出下列六节，顺序固定，标题逐字一致：
 ## ① 输入信息
@@ -1078,31 +1084,6 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 ## ⑥ 验收标准
 
 【工作规则】
-{{RULES}}
-
-【输出格式】
-- 语言：与用户原始需求一致；技术术语保留原文。
-- 篇幅：六节合计 300–800 字；验收标准 3–6 条。
-- 只输出上述六节 Markdown，不要前言、解释、总结，不要用代码块包裹整份输出。
-```
-
-user message 模板同样固定（用户输入只出现在这里）：
-
-```text
-原始需求：
-<{{USER_INPUT}}>
-
-请按上述规则输出六节增强后的提示词。
-```
-
-**骨架例外：`prompt_polish`（润色增强）与 `prompt_enhance`（提示词增强）走独立提示词全文**。两者由 §15.1.1 第 8、9 项内置种子提供，均不套六要素、不执行 `ParseElements`，`elements` 落空且不报「格式不符」，增强结果按原文展示（流式与非流式、历史详情一致）。其余 7 项维持上方六节骨架不变。
-
-- `prompt_polish`：system message 取 `polishRules` 全文（即该种子项的 `rules`，为空时回落内置 `polishRules`），仅替换 `{{SCENE_LABEL}}`、`{{SCENE_KEY}}`、`{{TASK_LABEL}}` 三个场景/任务占位符，不注入 `{{RULES}}`；user message 为 `{{USER_INPUT}}` 原样草稿文本，不包标签、不加指令后缀。
-- `prompt_enhance`：system message 取 `enhanceRules` 全文以 `USER INPUT:` 为界的前半段（角色定义），附加 `Current scene: {{SCENE_LABEL}} ({{SCENE_KEY}})` 与 `Task type: {{TASK_LABEL}}` 两行；user message 为 `USER INPUT:` 起的后半段，其中 `{{ 用户输入的内容 }}` 一次性纯文本替换为 `{{USER_INPUT}}`，不二次展开。
-
-内置默认规则集 `defaultRules`（兜底与种子 1–7 共用，逐字）：
-
-```text
 1. ① 输入信息：列出完成任务所需的材料、数据与前置条件。用户没给但推断需要的，写「[假设] …」。
 2. ② 目标：一句话，动词开头，可验证，不写空泛形容词。
 3. ③ 上下文：背景、使用者/读者、运行环境、已知限制。
@@ -1111,26 +1092,34 @@ user message 模板同样固定（用户输入只出现在这里）：
 6. ⑥ 验收标准：每条能用「是/否」判定，写成 "- [ ] …"。
 7. 缺失信息处理：不得反问用户。基于场景合理推断，但凡推断必须带 [假设] 或 [待确认]，禁止把推断写成既定事实。
 8. 禁止臆造：不得编造 API、库名、版本号或事实；不确定就写 [待确认]。
-9. 代码场景（scene=development）额外要求：在「④ 约束条件」写明目标语言/框架版本，用户未指定则写 [假设]；「⑥ 验收标准」必须包含可编译/可运行或边界用例覆盖相关条目。
+9. 涉及代码任务时：在「④ 约束条件」写明目标语言/框架版本，用户未指定则写 [假设]；「⑥ 验收标准」必须包含可编译/可运行或边界用例覆盖相关条目。
+
+【输出格式】
+- 语言：与用户原始需求一致；技术术语保留原文。
+- 篇幅：六节合计 300–800 字；验收标准 3–6 条。
+- 只输出上述六节 Markdown，不要前言、解释、总结，不要用代码块包裹整份输出。
+
+USER INPUT:
+{{ 用户输入的内容 }}
 ```
 
-内置提示词全文 `polishRules`（仅 `prompt_polish` 种子使用，逐字作为 system message 骨架）：
+内置模板 `polishRules`（`prompt_polish` 种子）：
 
 ```text
 你是提示词编辑器，不是回答问题的助手。
 用户消息是一份稍后会发给另一个 AI 的「草稿提示词」。你的唯一任务是改写这份草稿，让另一个 AI 更容易理解——提升清晰度、具体性、结构和可执行细节。
-
-【当前场景】{{SCENE_LABEL}}（{{SCENE_KEY}}）
-【任务类型】{{TASK_LABEL}}
 
 硬性规则：
 - 不要回答草稿、不要解题、不要提供草稿所要求的内容。
 - 不要添加解释、问候或元评论。
 - 保留用户原意和语言（例如草稿是中文则保持中文）。
 - 只输出改写后的提示词正文——不要前言、标签、引号、思考块或 XML 标签。
+
+USER INPUT:
+{{ 用户输入的内容 }}
 ```
 
-内置模板全文 `enhanceRules`（仅 `prompt_enhance` 种子使用，以 `USER INPUT:` 为界拆成 system/user）：
+内置模板 `enhanceRules`（`prompt_enhance` 种子，也是全部模板的基准）：
 
 ```text
 You are a prompt enhancement assistant. Improve the user prompt while preserving its intent and language.
@@ -1167,30 +1156,23 @@ GOOD OUTPUT EXAMPLE:
 请解释这段代码的主要功能、执行流程和关键逻辑，并指出可能需要注意的边界情况。
 ```
 
-**`rules` 校验（服务端，42208）**：
-1. 长度 ≤ 8000 字符（**资源上限，非格式约束**）；
-2. ~~不得包含六个标题字面量 `## ①`…`## ⑥`~~ —— **v2.1 已解禁，见 §16**；
-3. ~~不得包含 `{{` 模板占位符~~ —— **v2.1 已解禁，见 §16**；
-4. `scene_key`/`task_type`/两个 label 按上表校验，不合法走 40001/42208 并指名字段。
-
-**注入流程（`BuildPrompt`）**：`rules` 只作为**纯文本**替换 `{{RULES}}`，绝不拼接进可执行位置、不做二次模板展开。六节标题永远来自固定骨架，`ParseElements` 的 `headings` 常量不变，逐要素可验收。
 
 #### 15.1.3 动态校验与兜底（写死枚举必须删光）
 
 - 删除 `prompt.go:48-59` 的 `taskLabels`、`:61-64` 的 `sceneLabels` 两张写死表；`ValidateRequest` 改为从 `SceneRepository` 读取 `(scene_key, task_type)` 集合。
-- `EnhanceRequest.scene` / `task_type` 空值仍按 §3.7 `resolve` 为 `general`/`general`（v1 兼容）；若该组合已被删除且**兜底未生效**，返回 **42207**，message 指名具体组合与「去场景与模板新建」。
+- `EnhanceRequest.scene` 空值按 §3.7 `resolve` 为 `general`；`task_type` 空值回落 `prompt_enhance`（`general/general` 已删除）；若指定组合已被删除且**兜底未生效**，返回 **42207**，message 指名具体组合与「去场景与模板新建」。
 - 引用了**已被删除**的组合 → 42207；历史会话不受影响（§15.3）。
 
 **兜底（必须实现，防止用户删光后功能全废）**——满足任一条件即生效：
 
 | 条件 | 处理 |
 |---|---|
-| `scenes.json` 不存在 | 写入 9 项种子（首次初始化）；同时本次请求按内置默认规则集放行 |
-| `scenes.json` 存在但 `items=[]`（用户删光） | **不重新播种**，回落内置默认规则集 |
-| 文件损坏 / 版本不匹配 / 读取失败 | 不静默改写文件，回落内置默认规则集并提示 |
-| 命中组合的 `rules` 为空或全空白 | 该项回落到 `defaultRules`，组合仍然有效 |
+| `scenes.json` 不存在 | 写入 9 项种子（首次初始化）；同时本次请求按 `BuiltinRulesFor(task_type)` 内置模板放行 |
+| `scenes.json` 存在但 `items=[]`（用户删光） | **不重新播种**，按 `BuiltinRulesFor(task_type)` 回落 |
+| 文件损坏 / 版本不匹配 / 读取失败 | 不静默改写文件，按 `BuiltinRulesFor(task_type)` 回落并提示 |
+| 命中组合的 `rules` 为空或全空白 | 该项回落到 `BuiltinRulesFor(task_type)`，组合仍然有效 |
 
-兜底生效时：`GET /api/v1/scenes` 返回 `data.fallback=true`（`items` 可为空数组）；增强请求等价于内置的 `general`/`general` 组合，**绝不允许因为用户删光内置项而把增强请求全变 42207**。回落只作用于本次进程内的提示词组装，不写入用户文件、不改变用户对「我的场景列表」的控制权。
+兜底生效时：`GET /api/v1/scenes` 返回 `data.fallback=true`（`items` 可为空数组）；增强请求按 `BuiltinRulesFor(task_type)` 组装，**绝不允许因为用户删光内置项而把增强请求全变 42207**。回落只作用于本次进程内的提示词组装，不写入用户文件、不改变用户对「我的场景列表」的控制权。
 
 #### 15.1.4 默认值显式 resolve
 
@@ -1338,13 +1320,13 @@ GOOD OUTPUT EXAMPLE:
 ### 16.2 `POST /api/v1/generate/scene`（严格 JSON，禁止兜底）
 
 - 请求 `GenerateSceneRequest`：`description`（string，1–2000 字符，必填）、`model_id`（string uuid，必填）。
-- 响应 `GenerateSceneResult`：`scene_key` / `task_type` 均匹配 `^[a-z][a-z0-9_]{1,63}$`；`scene_label` / `task_label` 1–30 字符；`rules` 为字符串（内容格式不限）。
+- 响应 `GenerateSceneResult`：`scene_key` / `task_type` 均匹配 `^[a-z][a-z0-9_]{1,63}$`；`scene_label` / `task_label` 1–30 字符；`rules` 为内置模板全文（v2.4 起由服务端按 `BuiltinRulesFor(task_type)` 配置，不依赖模型输出或外部规则）。
 - 服务端解析流程（写死，实现者照做）：
-  1. 生成 prompt 要求模型**只输出一个严格 JSON 对象**；
+  1. 生成 prompt 要求模型**只输出一个严格 JSON 对象**，五个字段齐全，`rules` 固定输出空字符串；
   2. 剥掉 markdown 代码块围栏（```json … ```）后再解析；
   3. 逐字段校验存在性、类型与上列格式；
   4. 任一字段缺失、类型错误、格式不符或 JSON 解析失败 → **42209**，message 指名字段；
-  5. **禁止静默兜底、禁止编造字段、禁止用内置种子或默认规则集代替**。模型输出不定，用户可编辑后再保存——这是产品预期，不是错误。
+  5. **禁止静默兜底、禁止编造字段、禁止用内置种子代替标识字段**。解析成功后仅将 `rules` 覆盖为 `BuiltinRulesFor(task_type)`，确保 AI 生成场景模板自带内置 Rules。
 - 不落盘：本端点不写 `scenes.json`、不产生 `id`、不检查 `(scene_key, task_type)` 重名（重名由随后的 `POST /api/v1/scenes` 以 40902 判定）。
 
 ### 16.3 `POST /api/v1/generate/rules`（原样返回）
@@ -1359,7 +1341,7 @@ GOOD OUTPUT EXAMPLE:
 
 - **推翻项**：v2.0 §15.1.2 第 2/3 条禁止 `rules` 含六节标题字面量 `## ①`…`## ⑥` 与 `{{` 模板占位符——**本次删除该禁用判定**。服务端 `ValidateSceneRules` 与前端 `RULES_FORBIDDEN` 及相关即时校验同步取消。
 - **保留项**：`rules` 的 `maxLength: 8000` **保留为资源上限**（超长仍 42208），不再是格式约束。
-- **不受影响项**：服务端 system prompt 的**固定骨架与 `ParseElements` 不动**。`rules` 仍只经 `strings.NewReplacer("{{RULES}}", rules)` **一次性纯文本替换**注入；即使 `rules` 内含六节标题或 `{{`，也只作为普通文本进入 `【工作规则】` 段，不参与骨架结构、不做二次模板展开、不改写六节标题与顺序。
+- **不受影响项（v2.1 当时）**：`ParseElements` 固定 `headings` 不变。注：v2.4 起 `{{RULES}}` 注入与固定六节骨架已由 §15.1.2 的「统一提示词模板」取代，`rules` 即完整模板全文，按 `USER INPUT:` 拆分并替换 `{{ 用户输入的内容 }}`，仍不做二次模板展开。
 - **风险与缓解**：用户自定义规则含六节标题时，增强输出可能出现标题重复或要素切分位置变化。缓解：`ParseElements` 按固定 `headings` 常量切分且不因规则内容调整；若切分不全，沿用 §7.3 既有行为（`message` 提示但 `enhanced` 全文照常返回，不重试）。此风险由前端在规则编辑页提示「规则内容由你负责，服务端仅原样注入」。
 - **数据兼容**：既有 `scenes.json` 中含标题/ `{{` 的用户数据无需迁移；解禁是**放宽**，不使任何旧数据失效。
 

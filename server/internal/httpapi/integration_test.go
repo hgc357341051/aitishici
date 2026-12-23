@@ -28,6 +28,7 @@ const sixSectionText = "## ① 输入信息\n审查用代码\n## ② 目标\n完
 type fakeProvider struct {
 	mu     sync.Mutex
 	system string
+	user   string
 	model  model.ModelConfig
 	text   string // 非空时覆盖默认六节文本，用于非六节输出测试
 }
@@ -53,10 +54,10 @@ func (f *fakeProvider) TestConnection(context.Context, model.ModelConfig) model.
 	return model.TestResult{OK: true, Message: "连接正常"}
 }
 
-func (f *fakeProvider) capture(cfg model.ModelConfig, sys string) {
+func (f *fakeProvider) capture(cfg model.ModelConfig, sys, user string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.system, f.model = sys, cfg
+	f.system, f.user, f.model = sys, user, cfg
 }
 
 func (f *fakeProvider) captured() (string, model.ModelConfig) {
@@ -65,13 +66,19 @@ func (f *fakeProvider) captured() (string, model.ModelConfig) {
 	return f.system, f.model
 }
 
-func (f *fakeProvider) Complete(_ context.Context, cfg model.ModelConfig, sys, _ string) (string, model.Usage, error) {
-	f.capture(cfg, sys)
+func (f *fakeProvider) capturedPrompt() (string, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.system, f.user
+}
+
+func (f *fakeProvider) Complete(_ context.Context, cfg model.ModelConfig, sys, user string) (string, model.Usage, error) {
+	f.capture(cfg, sys, user)
 	return f.output(), model.Usage{PromptTokens: 120, CompletionTokens: 380}, nil
 }
 
-func (f *fakeProvider) Stream(ctx context.Context, cfg model.ModelConfig, sys, _ string) (<-chan provider.Chunk, error) {
-	f.capture(cfg, sys)
+func (f *fakeProvider) Stream(ctx context.Context, cfg model.ModelConfig, sys, user string) (<-chan provider.Chunk, error) {
+	f.capture(cfg, sys, user)
 	chunks := make(chan provider.Chunk, 4)
 	runes := []rune(f.output())
 	cut := len(runes) / 2

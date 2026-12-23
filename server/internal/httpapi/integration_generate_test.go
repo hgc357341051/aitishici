@@ -96,7 +96,7 @@ func TestGenerateSceneValidJSON(t *testing.T) {
 	}
 	if got.SceneKey != "development" || got.TaskType != "code_review" ||
 		got.SceneLabel != "开发" || got.TaskLabel != "代码审查" ||
-		got.Rules != "请审查代码的边界条件。" {
+		got.Rules != model.BuiltinRulesFor("code_review") {
 		t.Fatalf("回填不符: %+v", got)
 	}
 	calls, _, _ := fake.state()

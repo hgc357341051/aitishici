@@ -9,14 +9,15 @@ import (
 )
 
 // sceneSystemPrompt 要求模型只输出一个严格 JSON 对象，不要 Markdown 围栏。
-const sceneSystemPrompt = `你是一个提示词场景配置生成器。你的唯一任务：根据用户的需求描述，推断出一个匹配的场景/任务组合及其工作规则。
+// rules 由服务端按 task_type 填充内置 Rules，不依赖模型或外部规则输入。
+const sceneSystemPrompt = `你是一个提示词场景配置生成器。你的唯一任务：根据用户的需求描述，推断出一个匹配的场景/任务组合。
 
 只输出一个 JSON 对象，不要输出任何解释、前后缀或 Markdown 代码块围栏。JSON 必须且只包含以下五个字段：
 - scene_key：小写字母开头，仅含小写字母、数字、下划线，长度 2-64，例如 development、code_review。
 - scene_label：场景的中文短名称，长度 1-30 个字符。
-- task_type：小写字母开头，仅含小写字母、数字、下划线，长度 2-64，例如 code_generate、general。
+- task_type：小写字母开头，仅含小写字母、数字、下划线，长度 2-64，例如 code_generate、prompt_enhance。
 - task_label：任务的中文短名称，长度 1-30 个字符。
-- rules：该场景/任务的工作规则纯文本，内容由用户需求决定，不要套用任何固定模板。
+- rules：固定输出空字符串 ""，工作规则由服务端按 task_type 自动配置内置 Rules，不要自行编写或依赖外部规则。
 
 字段名固定为 scene_key、scene_label、task_type、task_label、rules，一个都不能少。`
 

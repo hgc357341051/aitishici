@@ -67,6 +67,13 @@ func TestScenesSeedOnceAndNoReseed(t *testing.T) {
 	if enhance.ID == "" || enhance.TaskLabel != "提示词增强" {
 		t.Fatalf("prompt_enhance seed missing: %+v", enhance)
 	}
+	devGeneral := findScene(list, "development", model.TaskTypeEnhance)
+	if devGeneral.ID == "" || devGeneral.TaskLabel != "通用" {
+		t.Fatalf("development/prompt_enhance 通用 seed missing: %+v", devGeneral)
+	}
+	if findScene(list, "general", "general").ID != "" {
+		t.Fatal("general/general must not be seeded")
+	}
 	path := filepath.Join(dir, "users", "u_1000", "scenes.json")
 	if err := os.WriteFile(path, []byte(`{"version":1,"items":[]}`), 0600); err != nil {
 		t.Fatal(err)
@@ -176,28 +183,32 @@ func TestScenesFallbackAndDynamicPrompt(t *testing.T) {
 	defer srv.Close()
 	modelID := createModel(t, srv, "1000", "动态模型")
 	list, _ := sceneList(t, srv, "1000")
-	general := findScene(list, "general", "general")
-	if general.ID == "" {
-		t.Fatal("general/general not seeded")
+	if findScene(list, "general", "general").ID != "" {
+		t.Fatal("general/general must not be seeded")
 	}
-	status, data := request(t, srv, "PATCH", "/api/v1/scenes/"+general.ID, "1000", map[string]any{
-		"rules": "自定义规则：必须在目标节写入 XYZ 标记。",
+	code := findScene(list, "development", "code_generate")
+	if code.ID == "" {
+		t.Fatal("development/code_generate not seeded")
+	}
+	customRules := "自定义规则：必须在目标节写入 XYZ 标记。\n## ① 输入信息\nUSER INPUT:\n{{ 用户输入的内容 }}"
+	status, data := request(t, srv, "PATCH", "/api/v1/scenes/"+code.ID, "1000", map[string]any{
+		"rules": customRules,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("patch rules status=%d body=%s", status, data)
 	}
 	status, data = request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
-		"input": "写个排序函数", "scene": "general", "task_type": "general", "model_id": modelID,
+		"input": "写个排序函数", "scene": "development", "task_type": "code_generate", "model_id": modelID,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("enhance status=%d body=%s", status, data)
 	}
-	system, _ := fake.captured()
+	system, user := fake.capturedPrompt()
 	if !strings.Contains(system, "自定义规则：必须在目标节写入 XYZ 标记。") ||
-		!strings.Contains(system, "## ① 输入信息") || !strings.Contains(system, "【输出格式】") {
-		t.Fatalf("custom rules or fixed skeleton missing: %s", system)
+		!strings.Contains(system, "## ① 输入信息") || user != "USER INPUT:\n写个排序函数" {
+		t.Fatalf("custom rules or template split missing: system=%s user=%s", system, user)
 	}
-	status, _ = request(t, srv, "PATCH", "/api/v1/scenes/"+general.ID, "1000", map[string]any{"rules": ""})
+	status, _ = request(t, srv, "PATCH", "/api/v1/scenes/"+code.ID, "1000", map[string]any{"rules": ""})
 	if status != http.StatusOK {
 		t.Fatalf("clear rules status=%d", status)
 	}
@@ -206,7 +217,7 @@ func TestScenesFallbackAndDynamicPrompt(t *testing.T) {
 		t.Fatalf("blank rules should raise fallback note: %q", note)
 	}
 	status, _ = request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
-		"input": "写个排序函数", "scene": "general", "task_type": "general", "model_id": modelID,
+		"input": "写个排序函数", "scene": "development", "task_type": "code_generate", "model_id": modelID,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("blank rules enhance status=%d", status)
@@ -281,12 +292,11 @@ func TestPolishEnhanceUsesParagraphSkeletonAndNoFormatNotice(t *testing.T) {
 	if result.Elements != (model.Elements{}) {
 		t.Fatalf("elements should be empty for polish: %+v", result.Elements)
 	}
-	sys, _ := fake.captured()
-	if !strings.Contains(sys, "【当前场景】通用（general）") ||
-		!strings.Contains(sys, "【任务类型】润色增强") ||
-		!strings.Contains(sys, "你是提示词编辑器，不是回答问题的助手。") ||
-		strings.Contains(sys, "{{") {
-		t.Fatalf("polish system prompt not properly rendered: %s", sys)
+	sys, user := fake.capturedPrompt()
+	wantSys := strings.TrimSpace(model.PolishRules[:strings.Index(model.PolishRules, model.UserInputMarker)])
+	if sys != wantSys || !strings.Contains(user, "USER INPUT:\nfnOS 应用包的正式服务端二进制不应该提交吧？") ||
+		strings.Contains(sys, "{{") || strings.Contains(user, model.UserInputPlaceholder) {
+		t.Fatalf("polish prompt not properly rendered: sys=%s user=%s", sys, user)
 	}
 }
 
@@ -317,11 +327,10 @@ func TestPromptEnhanceUsesEnglishTemplateAndNoFormatNotice(t *testing.T) {
 	if result.Enhanced != enhanced || result.Elements != (model.Elements{}) {
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	sys, _ := fake.captured()
-	if !strings.Contains(sys, "You are a prompt enhancement assistant.") ||
-		!strings.Contains(sys, "Current scene: 通用 (general)") ||
-		!strings.Contains(sys, "Task type: 提示词增强") ||
-		strings.Contains(sys, "{{ 用户输入的内容 }}") {
-		t.Fatalf("prompt_enhance system prompt wrong: %s", sys)
+	sys, user := fake.capturedPrompt()
+	wantSys := strings.TrimSpace(model.EnhanceRules[:strings.Index(model.EnhanceRules, model.UserInputMarker)])
+	if sys != wantSys || !strings.Contains(user, "USER INPUT:\nPlease explain what this code does\nTASK:") ||
+		strings.Contains(sys, "{{ 用户输入的内容 }}") || strings.Contains(user, model.UserInputPlaceholder) {
+		t.Fatalf("prompt_enhance prompt wrong: sys=%s user=%s", sys, user)
 	}
 }
