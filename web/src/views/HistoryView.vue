@@ -4,6 +4,7 @@ import {
   AlertCircle, ArrowLeft, Clipboard, History, RefreshCw, Trash2, X,
 } from 'lucide-vue-next'
 import { api } from '../api/client'
+import { PLAIN_OUTPUT_TASK_TYPES } from '../api/types'
 import type { SessionPage } from '../api/types'
 import { useAppStore } from '../stores/app'
 import EnhanceResultPanel from '../components/EnhanceResult.vue'
@@ -197,7 +198,7 @@ onMounted(() => { load(); store.loadScenes() })
               </div>
               <pre class="raw-input">{{ detail.input }}</pre>
             </div>
-            <EnhanceResultPanel status="success" :stream-text="''" :result="detail" :error-text="''" :plain-text="detail.task_type === 'prompt_polish'" />
+            <EnhanceResultPanel status="success" :stream-text="''" :result="detail" :error-text="''" :plain-text="(PLAIN_OUTPUT_TASK_TYPES as readonly string[]).includes(detail.task_type)" />
           </template>
         </div>
         <div class="modal-foot">

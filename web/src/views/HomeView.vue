@@ -4,7 +4,7 @@ import {
   AlertCircle, ArrowRight, Info, LoaderCircle, Plus, Sparkles,
 } from 'lucide-vue-next'
 import { ApiError, enhanceStream } from '../api/client'
-import { MAX_INPUT_CHARS } from '../api/types'
+import { MAX_INPUT_CHARS, PLAIN_OUTPUT_TASK_TYPES } from '../api/types'
 import type { EnhanceResult, Scene } from '../api/types'
 import { useAppStore } from '../stores/app'
 import EnhanceResultPanel from '../components/EnhanceResult.vue'
@@ -211,7 +211,7 @@ async function runEnhance() {
       :result="result"
       :error-text="errorText"
       :fallback-used="fallbackUsed"
-      :plain-text="taskType === 'prompt_polish'"
+      :plain-text="(PLAIN_OUTPUT_TASK_TYPES as readonly string[]).includes(taskType)"
       @retry="runEnhance"
     />
   </div>

@@ -44,13 +44,16 @@ func TestScenesSeedOnceAndNoReseed(t *testing.T) {
 	srv, dir := newTestServer(t)
 	defer srv.Close()
 	list, note := sceneList(t, srv, "1000")
-	if len(list.Items) != 8 || !list.Fallback || note == "" {
+	if len(list.Items) != 9 || !list.Fallback || note == "" {
 		t.Fatalf("first list items=%d fallback=%v note=%q", len(list.Items), list.Fallback, note)
 	}
 	for _, item := range list.Items {
 		wantRules := model.DefaultRules
-		if model.IsPolishTask(item.TaskType) {
+		switch item.TaskType {
+		case model.TaskTypePolish:
 			wantRules = model.PolishRules
+		case model.TaskTypeEnhance:
+			wantRules = model.EnhanceRules
 		}
 		if !item.IsBuiltin || item.Rules != wantRules {
 			t.Fatalf("seed item invalid: %+v", item)
@@ -59,6 +62,10 @@ func TestScenesSeedOnceAndNoReseed(t *testing.T) {
 	polish := findScene(list, "general", model.TaskTypePolish)
 	if polish.ID == "" || polish.TaskLabel != "润色增强" {
 		t.Fatalf("prompt_polish seed missing: %+v", polish)
+	}
+	enhance := findScene(list, "general", model.TaskTypeEnhance)
+	if enhance.ID == "" || enhance.TaskLabel != "提示词增强" {
+		t.Fatalf("prompt_enhance seed missing: %+v", enhance)
 	}
 	path := filepath.Join(dir, "users", "u_1000", "scenes.json")
 	if err := os.WriteFile(path, []byte(`{"version":1,"items":[]}`), 0600); err != nil {
@@ -77,7 +84,7 @@ func TestScenesSeedOnceAndNoReseed(t *testing.T) {
 		t.Fatalf("empty scenes.json was reseeded: %s err=%v", raw, err)
 	}
 	other, _ := sceneList(t, srv, "2000")
-	if len(other.Items) != 8 {
+	if len(other.Items) != 9 {
 		t.Fatalf("uid isolation failed: other user got %d items", len(other.Items))
 	}
 }
@@ -280,5 +287,41 @@ func TestPolishEnhanceUsesParagraphSkeletonAndNoFormatNotice(t *testing.T) {
 		!strings.Contains(sys, "你是提示词编辑器，不是回答问题的助手。") ||
 		strings.Contains(sys, "{{") {
 		t.Fatalf("polish system prompt not properly rendered: %s", sys)
+	}
+}
+
+func TestPromptEnhanceUsesEnglishTemplateAndNoFormatNotice(t *testing.T) {
+	srv, _, fake := newTestServerWithFake(t)
+	defer srv.Close()
+	enhanced := "Explain what this code does, including its main purpose, key control flow, and any important edge cases."
+	fake.setText(enhanced)
+	modelID := createModel(t, srv, "1000", "增强模型")
+	status, data := request(t, srv, "POST", "/api/v1/enhance", "1000", map[string]any{
+		"input": "Please explain what this code does",
+		"scene": "general", "task_type": model.TaskTypeEnhance, "model_id": modelID,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("prompt_enhance status=%d body=%s", status, data)
+	}
+	var env envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Message != "" {
+		t.Fatalf("prompt_enhance must not raise format notice: %q", env.Message)
+	}
+	var result model.EnhanceResult
+	if err := json.Unmarshal(env.Data, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Enhanced != enhanced || result.Elements != (model.Elements{}) {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	sys, _ := fake.captured()
+	if !strings.Contains(sys, "You are a prompt enhancement assistant.") ||
+		!strings.Contains(sys, "Current scene: 通用 (general)") ||
+		!strings.Contains(sys, "Task type: 提示词增强") ||
+		strings.Contains(sys, "{{ 用户输入的内容 }}") {
+		t.Fatalf("prompt_enhance system prompt wrong: %s", sys)
 	}
 }

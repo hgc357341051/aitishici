@@ -78,4 +78,50 @@ func TestPolishResultSkipsElementParsing(t *testing.T) {
 	if !model.IsPolishTask(model.TaskTypePolish) || model.IsPolishTask("general") {
 		t.Fatal("IsPolishTask classification wrong")
 	}
+	if !model.IsPlainOutputTask(model.TaskTypePolish) || !model.IsPlainOutputTask(model.TaskTypeEnhance) || model.IsPlainOutputTask("general") {
+		t.Fatal("IsPlainOutputTask classification wrong")
+	}
+}
+
+func TestBuildPromptEnhanceUsesEnglishTemplate(t *testing.T) {
+	draft := "Please explain what this code does"
+	in := model.EnhanceRequest{Input: draft, Scene: "general", TaskType: model.TaskTypeEnhance, ModelID: "m1"}
+	scene := model.ScenePrompt{
+		SceneKey: "general", SceneLabel: "通用",
+		TaskType: model.TaskTypeEnhance, TaskLabel: "提示词增强",
+		Rules: model.EnhanceRules,
+	}
+	sys, user, err := BuildPrompt(in, scene)
+	if err != nil {
+		t.Fatalf("BuildPrompt: %v", err)
+	}
+	if !strings.Contains(sys, "You are a prompt enhancement assistant.") ||
+		!strings.Contains(sys, "Current scene: 通用 (general)") ||
+		!strings.Contains(sys, "Task type: 提示词增强") ||
+		strings.Contains(sys, "{{ 用户输入的内容 }}") {
+		t.Fatalf("enhance system prompt wrong: %s", sys)
+	}
+	if !strings.HasPrefix(user, "USER INPUT:\n"+draft+"\nTASK:") ||
+		!strings.Contains(user, "CRITICAL PRIORITY - LANGUAGE CONSISTENCY:") ||
+		!strings.Contains(user, "GOOD OUTPUT EXAMPLE:") ||
+		strings.Contains(user, "{{ 用户输入的内容 }}") {
+		t.Fatalf("enhance user prompt wrong: %s", user)
+	}
+}
+
+func TestBuildPromptEnhanceDoesNotExpandInputPlaceholders(t *testing.T) {
+	draft := "解释 {{SCENE_LABEL}} 的作用"
+	in := model.EnhanceRequest{Input: draft, Scene: "general", TaskType: model.TaskTypeEnhance, ModelID: "m1"}
+	scene := model.ScenePrompt{
+		SceneKey: "general", SceneLabel: "通用",
+		TaskType: model.TaskTypeEnhance, TaskLabel: "提示词增强",
+		Rules: model.EnhanceRules,
+	}
+	_, user, err := BuildPrompt(in, scene)
+	if err != nil {
+		t.Fatalf("BuildPrompt: %v", err)
+	}
+	if !strings.Contains(user, "USER INPUT:\n"+draft+"\nTASK:") {
+		t.Fatalf("input placeholder unexpectedly expanded: %s", user)
+	}
 }

@@ -94,6 +94,29 @@ func BuildPrompt(in model.EnhanceRequest, scene model.ScenePrompt) (sys, user st
 		)
 		return replacer.Replace(polishRules), in.Input, nil
 	}
+	// 「提示词增强」：模板以 USER INPUT: 为界拆成 system 与 user；
+	// {{ 用户输入的内容 }} 一次性纯文本替换，不二次展开。
+	if scene.TaskType == model.TaskTypeEnhance {
+		tpl := scene.Rules
+		if strings.TrimSpace(tpl) == "" {
+			tpl = model.EnhanceRules
+		}
+		const marker = "USER INPUT:"
+		head, tail := tpl, ""
+		if idx := strings.Index(tpl, marker); idx >= 0 {
+			head, tail = strings.TrimSpace(tpl[:idx]), strings.TrimSpace(tpl[idx:])
+		}
+		sys = strings.NewReplacer(
+			"{{SCENE_LABEL}}", label,
+			"{{SCENE_KEY}}", scene.SceneKey,
+			"{{TASK_LABEL}}", taskLabel,
+		).Replace(head)
+		sys += "\n\nCurrent scene: " + label + " (" + scene.SceneKey + ")\nTask type: " + taskLabel
+		if tail == "" {
+			return sys, in.Input, nil
+		}
+		return sys, strings.Replace(tail, "{{ 用户输入的内容 }}", in.Input, 1), nil
+	}
 	rules := scene.Rules
 	if strings.TrimSpace(rules) == "" {
 		rules = model.DefaultRules

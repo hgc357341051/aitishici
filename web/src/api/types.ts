@@ -25,6 +25,9 @@ export const SERVER_MAX_TOKENS = 4096
 export const INPUT_TOKEN_TIERS = [0, 32768, 65536, 131072, 262144] as const
 export const OUTPUT_TOKEN_TIERS = [0, 8192, 16384, 32768, 65536] as const
 
+/** 输出改写后提示词正文的内置任务类型：不套六要素，前端按原文展示。 */
+export const PLAIN_OUTPUT_TASK_TYPES = ['prompt_polish', 'prompt_enhance'] as const
+
 /** Scene.scene_key / Scene.task_type 的 pattern（openapi.yaml）。 */
 export const SCENE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/
 /** AI 生成的描述输入上限（generate/scene 与 generate/rules 共用）。 */

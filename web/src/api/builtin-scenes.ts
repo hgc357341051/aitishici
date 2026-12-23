@@ -29,7 +29,40 @@ export const POLISH_RULES = `你是提示词编辑器，不是回答问题的助
 - 保留用户原意和语言（例如草稿是中文则保持中文）。
 - 只输出改写后的提示词正文——不要前言、标签、引号、思考块或 XML 标签。`
 
-/** 8 项内置种子；is_builtin 只读、客户端传入会被忽略，故意不在此出现。 */
+export const ENHANCE_RULES = `You are a prompt enhancement assistant. Improve the user prompt while preserving its intent and language.
+USER INPUT:
+{{ 用户输入的内容 }}
+TASK:
+Rewrite the user input into a clearer, more specific prompt for the target AI assistant.
+CRITICAL PRIORITY - LANGUAGE CONSISTENCY:
+1. You MUST detect the language of the user input above and write the enhanced prompt in that same language.
+2. If the user writes in Chinese, the enhanced prompt MUST be entirely in Chinese.
+3. If the user writes in English, the enhanced prompt MUST be entirely in English.
+4. If the user writes in any other language, the enhanced prompt MUST use that exact same language.
+5. If the user mixes languages, keep a natural matching mix. Do not translate the user's intent into a single language.
+6. These language rules are behavior instructions only; never include language analysis or language labels in the output.
+ENHANCEMENT REQUIREMENTS:
+1. Return only the enhanced prompt text; do not add explanations, prefaces, markdown fences, labels, or analysis.
+2. Do not include language labels or meta notes such as "User input is in Chinese" or "Response must be in Chinese".
+3. Preserve the user's original intent, topic, constraints, and target output type. Do not answer the request.
+4. Always make a substantive enhancement when possible: clarify the task, scope, constraints, and expected output.
+5. If the original prompt is already clear, lightly polish it instead of returning it unchanged.
+6. Keep the enhanced prompt complete and concise. Do not end with an unfinished list, dangling conjunction, or trailing colon.
+7. Do not add unrelated requirements, unsupported facts, or unnecessary sections.
+EXAMPLES:
+User input (Chinese): "请帮我解释这段代码的功能"
+Enhanced prompt: "请解释这段代码的主要功能、执行流程和关键逻辑，并指出可能需要注意的边界情况。"
+User input (English): "Please explain what this code does"
+Enhanced prompt: "Explain what this code does, including its main purpose, key control flow, and any important edge cases."
+User input (Mixed): "这段代码有 bug，can you help me fix it?"
+Enhanced prompt: "请分析这段代码中的 bug，explain the root cause, and provide a minimal fix with necessary verification steps."
+BAD OUTPUT EXAMPLE:
+User input is in Chinese → Response must be in Chinese.
+请解释这段代码的主要功能
+GOOD OUTPUT EXAMPLE:
+请解释这段代码的主要功能、执行流程和关键逻辑，并指出可能需要注意的边界情况。`
+
+/** 9 项内置种子；is_builtin 只读、客户端传入会被忽略，故意不在此出现。 */
 export const BUILTIN_SCENES: readonly SceneWrite[] = [
   { scene_key: 'development', scene_label: '开发', task_type: 'code_generate', task_label: '代码生成', rules: DEFAULT_RULES },
   { scene_key: 'development', scene_label: '开发', task_type: 'code_debug', task_label: '代码调试', rules: DEFAULT_RULES },
@@ -39,4 +72,5 @@ export const BUILTIN_SCENES: readonly SceneWrite[] = [
   { scene_key: 'development', scene_label: '开发', task_type: 'solution_design', task_label: '方案设计', rules: DEFAULT_RULES },
   { scene_key: 'general', scene_label: '通用', task_type: 'general', task_label: '通用', rules: DEFAULT_RULES },
   { scene_key: 'general', scene_label: '通用', task_type: 'prompt_polish', task_label: '润色增强', rules: POLISH_RULES },
+  { scene_key: 'general', scene_label: '通用', task_type: 'prompt_enhance', task_label: '提示词增强', rules: ENHANCE_RULES },
 ]
