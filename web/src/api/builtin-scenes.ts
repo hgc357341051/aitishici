@@ -81,15 +81,17 @@ User input is in Chinese → Response must be in Chinese.
 GOOD OUTPUT EXAMPLE:
 请解释这段代码的主要功能、执行流程和关键逻辑，并指出可能需要注意的边界情况。`
 
-/** 9 项内置种子；is_builtin 只读、客户端传入会被忽略，故意不在此出现。 */
+/** 9 项内置种子；is_builtin 只读、客户端传入会被忽略，故意不在此出现。
+ *  sort_order 与服务端 model.BuiltinSceneSpecs 逐项一致，确保恢复内置默认后
+ *  增强工作台仍按降序默认展示「开发 / 通用」。 */
 export const BUILTIN_SCENES: readonly SceneWrite[] = [
-  { scene_key: 'development', scene_label: '开发', task_type: 'code_generate', task_label: '代码生成', rules: DEFAULT_RULES },
-  { scene_key: 'development', scene_label: '开发', task_type: 'code_debug', task_label: '代码调试', rules: DEFAULT_RULES },
-  { scene_key: 'development', scene_label: '开发', task_type: 'code_refactor', task_label: '代码重构', rules: DEFAULT_RULES },
-  { scene_key: 'development', scene_label: '开发', task_type: 'code_review', task_label: '代码审查', rules: DEFAULT_RULES },
-  { scene_key: 'development', scene_label: '开发', task_type: 'code_explain', task_label: '代码解释', rules: DEFAULT_RULES },
-  { scene_key: 'development', scene_label: '开发', task_type: 'solution_design', task_label: '方案设计', rules: DEFAULT_RULES },
-  { scene_key: 'development', scene_label: '开发', task_type: 'prompt_enhance', task_label: '通用', rules: ENHANCE_RULES },
-  { scene_key: 'general', scene_label: '通用', task_type: 'prompt_polish', task_label: '润色增强', rules: POLISH_RULES },
-  { scene_key: 'general', scene_label: '通用', task_type: 'prompt_enhance', task_label: '提示词增强', rules: ENHANCE_RULES },
+  { scene_key: 'development', scene_label: '开发', task_type: 'prompt_enhance', task_label: '通用', rules: ENHANCE_RULES, sort_order: 90, show_in_workbench: true },
+  { scene_key: 'development', scene_label: '开发', task_type: 'code_generate', task_label: '代码生成', rules: DEFAULT_RULES, sort_order: 80, show_in_workbench: true },
+  { scene_key: 'development', scene_label: '开发', task_type: 'code_debug', task_label: '代码调试', rules: DEFAULT_RULES, sort_order: 70, show_in_workbench: true },
+  { scene_key: 'development', scene_label: '开发', task_type: 'code_refactor', task_label: '代码重构', rules: DEFAULT_RULES, sort_order: 60, show_in_workbench: true },
+  { scene_key: 'development', scene_label: '开发', task_type: 'code_review', task_label: '代码审查', rules: DEFAULT_RULES, sort_order: 50, show_in_workbench: true },
+  { scene_key: 'development', scene_label: '开发', task_type: 'code_explain', task_label: '代码解释', rules: DEFAULT_RULES, sort_order: 40, show_in_workbench: true },
+  { scene_key: 'development', scene_label: '开发', task_type: 'solution_design', task_label: '方案设计', rules: DEFAULT_RULES, sort_order: 30, show_in_workbench: true },
+  { scene_key: 'general', scene_label: '通用', task_type: 'prompt_enhance', task_label: '提示词增强', rules: ENHANCE_RULES, sort_order: 20, show_in_workbench: true },
+  { scene_key: 'general', scene_label: '通用', task_type: 'prompt_polish', task_label: '润色增强', rules: POLISH_RULES, sort_order: 10, show_in_workbench: true },
 ]

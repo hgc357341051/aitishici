@@ -1,15 +1,28 @@
 openapi: 3.0.3
 info:
   title: fnOS ai提示词增强器 API
-  version: 1.2.0
+  version: 1.4.0
   description: |
-    前后端唯一接口契约（v2.1 增量，HTTP 路径仍为 /api/v1）。
+    前后端唯一接口契约（v2.7 增量，HTTP 路径仍为 /api/v1）。
     部署在统一网关 /app/prompt-enhancer 下。
     所有 /api/v1/* 路径同时注册在网关前缀下：/app/prompt-enhancer/api/v1/*。
     身份来自网关 Header X-Trim-Userid，客户端自称 uid 一律忽略。
     v1.1 增量：新增 scenes 资源、扩展 ModelWrite/Capabilities（见 SPEC §15）。
     v2.1 增量：新增 /api/v1/generate/scene 与 /api/v1/generate/rules 两个 AI 辅助生成端点、
     新增错误码 42209，并解除工作规则 rules 的格式限制（见 SPEC §16）。
+    v2.5 增量：Scene/SceneWrite 新增 sort_order 与 show_in_workbench，列表按排序值降序返回
+    （数字越大越靠前），显示开关仅控制增强工作台选择器可见性（见 SPEC §15.1.1）。
+    v2.6 增量：新增 GET /api/v1/models/available/{id} 上游模型目录端点（ok=false 为业务结果）；
+    目录只在「添加/编辑模型」弹窗内按需展示，不作为 AI 生成面板或增强工作台的常驻控件。
+    v2.7 增量：新增 POST /api/v1/models/available（内联配置拉列表，无需先保存）与
+    POST /api/v1/models/import（同一供应商一次导入多个模型）；目录浮层按模式分化：
+    新增态多选勾选批量导入、编辑态单选回填；已配置的 (base_url, model_name) 禁勾标注。
+    v2.8 增量：新增 /api/v1/model-groups 分组资源与 GET /api/v1/models 的 group_id 筛选参数；
+    ModelWrite/Model 增可选 group_id（空串=未分组，旧数据零迁移）；导入只由「保存模型」动作触发，
+    勾选不发请求；删除分组不删模型，只把成员回落未分组。
+    v2.9 增量：ModelWrite/Model 增可选 enabled 开关状态（旧数据零迁移按 true 派生）；
+    新增 POST /api/v1/models/batch-delete、/batch-status、/batch-group 三个批量端点，
+    一次请求完成整批变更，未命中 id 只进 failed 明细、不新增错误码。
     已有 v1/v2 字段名、类型、语义与错误码一律不变。
 servers:
   - url: /app/prompt-enhancer
@@ -20,6 +33,8 @@ servers:
 tags:
   - name: health
   - name: models
+  - name: model-groups
+    description: 模型分组（v2.8 新增，按 uid 隔离，删除分组不删模型）
   - name: scenes
     description: 场景与模板（v2.0 新增，按 uid 隔离）
   - name: generate
@@ -46,6 +61,15 @@ paths:
       tags: [models]
       summary: 模型列表（API Key 仅掩码）
       operationId: listModels
+      parameters:
+        - name: group_id
+          in: query
+          required: false
+          allowEmptyValue: true
+          description: |
+            参数存在即服务端筛选；空值专指未分组，与「不传=全部」严格区分。
+            不存在的分组 id 返回空列表。
+          schema: {type: string}
       responses:
         '200':
           description: 成功
@@ -161,12 +185,292 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/v1/models/available:
+    post:
+      tags: [models]
+      summary: 按未保存的内联配置拉取上游可用模型列表（新增模型批量导入前预览）
+      operationId: listInlineModels
+      description: |
+        与 GET /models/available/{id} 同语义，但使用请求体里的内联供应商配置
+        （protocol/base_url/api_key/custom_headers），无需先保存模型。
+        上游失败是预期业务结果：HTTP 200 + ok=false + message 安全摘要。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InlineCatalogRequest'
+      responses:
+        '200':
+          description: 上游列表或业务失败说明
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/UpstreamModelList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/import:
+    post:
+      tags: [models]
+      summary: 批量导入模型（同一供应商配置 + 一批模型名）
+      operationId: importModels
+      description: |
+        只由「保存模型」动作调用：勾选模型名不产生任何写请求，保存时全量校验 base 高级配置，
+        任一非法则整批 0 条创建。base.group_id 会继承到每条新模型。
+        按同一供应商配置一次创建多条模型记录；显示名默认取模型名，
+        与现有显示名冲突时自动加 -2..-9 后缀。部分成功是合法结果：
+        响应含 created/failed 明细；全部失败才返回错误信封。
+        受 30 个模型上限约束（已有模型数计入），超出的条目进 failed；
+        同一 (base_url, model_name) 已配置时进 failed（reason=该供应商下已添加此模型），不产生重复条目。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportRequest'
+      responses:
+        '200':
+          description: 导入结果（含部分失败明细）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ImportResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/batch-delete:
+    post:
+      tags: [models]
+      summary: 批量删除模型（一次请求，部分成功合法）
+      operationId: batchDeleteModels
+      description: |
+        删除不可恢复；使用这些模型的历史记录由 sessions 独立保存，不受影响。
+        ids 去重后最多 30 项；不存在的 id 只进 failed，不中断同批其他条目。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BatchIDsRequest'}
+      responses:
+        '200':
+          description: 批量结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/BatchResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/batch-status:
+    post:
+      tags: [models]
+      summary: 批量启用/禁用模型
+      operationId: batchSetModelStatus
+      description: |
+        enabled 为显式目标值，false 是有效值不可省略；单条切换复用 PATCH /models/{id}。
+        停用只影响工作台与生成面板的可选性，不改配置、密钥与历史。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BatchStatusRequest'}
+      responses:
+        '200':
+          description: 批量结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/BatchResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/batch-group:
+    post:
+      tags: [models]
+      summary: 批量归入分组
+      operationId: batchSetModelGroup
+      description: |
+        group_id 空串表示移回未分组；指向不存在的分组时整批拒绝（40001），不产生半成品。
+        单条「移动到分组」可复用本端点（ids 长度为 1）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BatchGroupRequest'}
+      responses:
+        '200':
+          description: 批量结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/BatchResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/model-groups:
+    get:
+      tags: [model-groups]
+      summary: 分组列表（sort_order 降序）
+      operationId: listModelGroups
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/ModelGroup'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [model-groups]
+      summary: 新建分组（name 在用户内唯一，1-30 字符，最多 20 个）
+      operationId: createModelGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GroupWrite'}
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ModelGroup'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/model-groups/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 分组 id
+        schema: {type: string, format: uuid}
+    patch:
+      tags: [model-groups]
+      summary: 重命名或调整排序
+      operationId: updateModelGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GroupWrite'}
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ModelGroup'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [model-groups]
+      summary: 删除分组（成员回落未分组，绝不删除模型与密钥）
+      operationId: deleteModelGroup
+      description: |
+        删除分组时把成员模型的 group_id 置空；模型记录、API Key 密文与历史会话全部保留。
+        不产生级联删除。分组不存在返回 40401。
+      responses:
+        '204': {description: 删除成功，无响应体}
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/models/available/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ModelId'
+    get:
+      tags: [models]
+      summary: 获取指定模型配置对应上游的可用模型列表
+      operationId: listAvailableModels
+      description: |
+        OpenAI 兼容协议请求 GET {base_url}/models；Anthropic 原生协议请求 GET {base_url}/v1/models。
+        返回按 id 去重升序。上游失败是预期业务结果：HTTP 仍为 200，ok=false + message 给出安全摘要
+        （绝不回显上游错误正文与密钥）；空列表时 ok=true 且 message 提示手输模型名。
+        调用方拿到模型 id 后仍走既有模型配置调用链，本端点只提供选择参考，不落盘。
+      responses:
+        '200':
+          description: 上游列表或业务失败说明
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/UpstreamModelList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/v1/scenes:
     get:
       tags: [scenes]
       summary: 场景与模板列表（按当前 uid 隔离；不分页）
       operationId: listScenes
       description: |
+        items 按 sort_order 降序返回（数字越大越靠前），同值按 created_at/id 稳定排序。
+        show_in_workbench=false 仅表示不在增强工作台展示，组合仍留在列表与增强接口中。
         fallback=true 表示 scenes.json 缺失/为空/损坏或工作规则为空，服务端已回落到内置默认规则集；
         此时增强请求仍可用（按 task_type 回落内置模板，空 task_type 等价 general/prompt_enhance），不返回 42207。
       responses:
@@ -186,6 +490,9 @@ paths:
     post:
       tags: [scenes]
       summary: 新增场景/任务组合（可自定义工作规则）
+      description: |
+        未传 sort_order 时默认取当前最大排序值 + 1（上限 100000），保证新组合排在最前；
+        未传 show_in_workbench 时默认 true。
       operationId: createScene
       requestBody:
         required: true
@@ -618,6 +925,13 @@ components:
           minLength: 1
           maxLength: 50
           description: 用户内唯一
+        group_id:
+          type: string
+          description: 分组 id；省略或空串表示未分组；指向不存在的分组返回 40001
+        enabled:
+          type: boolean
+          default: true
+          description: 开关状态；POST 省略=启用，PATCH 省略=保持原值，false=停用
         protocol:
           type: string
           enum: [openai_compatible, anthropic]
@@ -668,11 +982,32 @@ components:
           maximum: 120000
           default: 30000
 
+    ModelGroup:
+      type: object
+      description: |
+        落盘在 <DATA_DIR>/users/u_<uid>/groups.json（0600，原子替换+文件锁）。
+        分组与模型是独立资源，删除分组绝不级联删除模型。
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 30}
+        sort_order: {type: integer, description: 降序展示，数字越大越靠前}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    GroupWrite:
+      type: object
+      description: POST 时 name 必填；PATCH 用字段省略区分不修改。
+      properties:
+        name: {type: string, minLength: 1, maxLength: 30}
+        sort_order: {type: integer}
+
     Model:
       type: object
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
+        group_id: {type: string, description: 空串表示未分组；旧版 models.json 无此字段时视为空串}
+        enabled: {type: boolean, description: 开关状态；旧版 models.json 无此字段时服务端按 true 派生}
         protocol: {type: string, enum: [openai_compatible, anthropic]}
         base_url: {type: string}
         api_key_masked:
@@ -765,6 +1100,16 @@ components:
             不做二次模板展开、不加标题、不套模板（SPEC §16）。8000 仅为资源上限（超长 42208）。
             空字符串或全空白 → 服务端回落到内置默认规则集，不报 42207。
         is_builtin: {type: boolean, description: 只读字段，由服务端在首次种子写入时置 true}
+        sort_order:
+          type: integer
+          minimum: -100000
+          maximum: 100000
+          default: 0
+          description: 排序值，降序展示（数字越大越靠前）；旧数据缺失时回落 0
+        show_in_workbench:
+          type: boolean
+          default: true
+          description: 是否显示在增强工作台选择器；false 仅隐藏入口，不删除组合、不影响增强接口；旧数据缺失时回落 true
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 
@@ -780,6 +1125,14 @@ components:
           type: string
           maxLength: 8000
           description: 内容格式不限（v2.1 解禁）；空串=回落内置默认规则集
+        sort_order:
+          type: integer
+          minimum: -100000
+          maximum: 100000
+          description: 排序值，降序展示；越界返回 42208；POST 省略时取当前最大排序值 + 1，PATCH 省略时保持原值
+        show_in_workbench:
+          type: boolean
+          description: 是否显示在增强工作台；POST 省略时默认 true，PATCH 省略时保持原值
 
     SceneList:
       type: object
@@ -792,6 +1145,123 @@ components:
           description: |
             true = 内置默认规则集兜底生效（文件缺失/为空/损坏，或全部 rules 为空）。
             此时 items 可为空数组，但增强请求仍可用（按 task_type 回落内置模板，空 task_type 等价 general/prompt_enhance）。
+
+    UpstreamModel:
+      type: object
+      description: 上游供应商返回的单个模型基本信息（来自 GET {base_url}/models 或 /v1/models）。
+      required: [id]
+      properties:
+        id: {type: string, description: 模型标识，可直接填入 ModelWrite.model_name}
+        display_name: {type: string, description: Anthropic 返回的显示名；OpenAI 兼容端点通常缺省}
+        owned_by: {type: string, description: OpenAI 兼容端点返回的属主；Anthropic 通常缺省}
+
+    UpstreamModelList:
+      type: object
+      description: |
+        GET /api/v1/models/available/{id} 与 POST /api/v1/models/available 的响应。
+        ok=false 是预期业务结果（上游故障、密钥需重新录入、协议不支持目录），message 为安全摘要；
+        前端据此回落手输模型名。鉴权失败时 message 给出可操作指引（在 ③ API Key 重新录入有效密钥后重试），
+        绝不回显上游错误正文或密钥。
+      required: [ok, models]
+      properties:
+        ok: {type: boolean}
+        models:
+          type: array
+          items: {$ref: '#/components/schemas/UpstreamModel'}
+        message:
+          type: string
+          description: ok=false 或空列表时的用户可读提示；成功且非空时缺省
+
+    InlineCatalogRequest:
+      type: object
+      description: 未保存的内联供应商配置；catalog 请求不使用 model_name。
+      required: [protocol, base_url, api_key]
+      properties:
+        protocol: {type: string, enum: [openai_compatible, anthropic]}
+        base_url: {type: string}
+        api_key: {type: string}
+        custom_headers: {type: object, additionalProperties: {type: string}}
+
+    ImportRequest:
+      type: object
+      description: 批量导入请求：base 为供应商级配置（model_name 被忽略），model_names 为上游模型 id 列表。
+      required: [base, model_names]
+      properties:
+        base: {$ref: '#/components/schemas/ModelWrite'}
+        model_names:
+          type: array
+          items: {type: string}
+          minItems: 1
+
+    ImportResult:
+      type: object
+      description: 批量导入结果；部分成功合法。
+      required: [created, failed]
+      properties:
+        created:
+          type: array
+          items: {$ref: '#/components/schemas/Model'}
+        failed:
+          type: array
+          items:
+            type: object
+            required: [model_name, reason]
+            properties:
+              model_name: {type: string}
+              reason: {type: string}
+
+    BatchIDsRequest:
+      type: object
+      description: 批量删除请求；ids 去重后最多 30 项，空数组或非字符串 id 返回 40001。
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: {type: string}
+          minItems: 1
+          maxItems: 30
+
+    BatchStatusRequest:
+      type: object
+      description: 批量启用/禁用请求；enabled 必填布尔值，省略返回 40001。
+      required: [ids, enabled]
+      properties:
+        ids:
+          type: array
+          items: {type: string}
+          minItems: 1
+          maxItems: 30
+        enabled: {type: boolean}
+
+    BatchGroupRequest:
+      type: object
+      description: 批量归类请求；group_id 必填但允许空串（未分组），省略返回 40001。
+      required: [ids, group_id]
+      properties:
+        ids:
+          type: array
+          items: {type: string}
+          minItems: 1
+          maxItems: 30
+        group_id: {type: string, description: 空串=未分组；不存在返回 40001}
+
+    BatchFailure:
+      type: object
+      description: 批量操作中单条未命中的原因明细。
+      required: [id, reason]
+      properties:
+        id: {type: string}
+        reason: {type: string}
+
+    BatchResult:
+      type: object
+      description: 批量删除/启用禁用/归类统一响应；部分成功合法，未命中 id 只进 failed。
+      required: [succeeded, failed]
+      properties:
+        succeeded: {type: integer, description: 实际变更条数}
+        failed:
+          type: array
+          items: {$ref: '#/components/schemas/BatchFailure'}
 
     Elements:
       type: object

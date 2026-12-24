@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +38,27 @@ type SceneSnapshot struct {
 	Usable   bool
 }
 
+// sceneWire 是 scenes.json 的读取结构：新增字段用指针以区分「旧数据缺失」与「显式 0/false」。
+// 旧版 scenes.json 缺 sort_order/show_in_workbench 时，分别回落 0 与 true（不隐藏既有组合）。
+type sceneWire struct {
+	ID              string `json:"id"`
+	SceneKey        string `json:"scene_key"`
+	SceneLabel      string `json:"scene_label"`
+	TaskType        string `json:"task_type"`
+	TaskLabel       string `json:"task_label"`
+	Rules           string `json:"rules"`
+	IsBuiltin       bool   `json:"is_builtin"`
+	SortOrder       *int   `json:"sort_order"`
+	ShowInWorkbench *bool  `json:"show_in_workbench"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+}
+
+type scenesFileWire struct {
+	Version int         `json:"version"`
+	Items   []sceneWire `json:"items"`
+}
+
 // Scenes 是 scenes.json 仓储；只做读写、种子与兜底判定，不含业务规则。
 type Scenes struct{ root string }
 
@@ -61,12 +83,25 @@ func (s *Scenes) readLocked(uid string) (ScenesFile, sceneState) {
 	if err != nil {
 		return ScenesFile{}, sceneStateCorrupt
 	}
-	var f ScenesFile
-	if json.Unmarshal(data, &f) != nil || f.Version != 1 {
+	var wire scenesFileWire
+	if json.Unmarshal(data, &wire) != nil || wire.Version != 1 {
 		return ScenesFile{}, sceneStateCorrupt
 	}
-	if f.Items == nil {
-		f.Items = []model.Scene{}
+	f := ScenesFile{Version: wire.Version, Items: make([]model.Scene, 0, len(wire.Items))}
+	for _, w := range wire.Items {
+		item := model.Scene{
+			ID: w.ID, SceneKey: w.SceneKey, SceneLabel: w.SceneLabel,
+			TaskType: w.TaskType, TaskLabel: w.TaskLabel, Rules: w.Rules,
+			IsBuiltin: w.IsBuiltin, ShowInWorkbench: true,
+			CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+		}
+		if w.SortOrder != nil {
+			item.SortOrder = *w.SortOrder
+		}
+		if w.ShowInWorkbench != nil {
+			item.ShowInWorkbench = *w.ShowInWorkbench
+		}
+		f.Items = append(f.Items, item)
 	}
 	if len(f.Items) == 0 {
 		return f, sceneStateEmpty
@@ -157,6 +192,16 @@ func snapshot(f ScenesFile, fallback bool, reason string, usable bool) SceneSnap
 	if items == nil {
 		items = []model.Scene{}
 	}
+	// 排序值降序（数字越大越靠前）；同值按创建时间、ID 稳定兜底，避免刷新后顺序漂移。
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].SortOrder != items[j].SortOrder {
+			return items[i].SortOrder > items[j].SortOrder
+		}
+		if items[i].CreatedAt != items[j].CreatedAt {
+			return items[i].CreatedAt < items[j].CreatedAt
+		}
+		return items[i].ID < items[j].ID
+	})
 	return SceneSnapshot{Items: items, Fallback: fallback, Reason: reason, Usable: usable}
 }
 

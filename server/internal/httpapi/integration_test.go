@@ -119,13 +119,19 @@ func buildTestServer(t *testing.T, registry *provider.Registry) (*httptest.Serve
 	if err != nil {
 		t.Fatal(err)
 	}
-	models := service.NewModels(modelRepo, registry)
+	groupRepo, err := store.NewGroups(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := service.NewModels(modelRepo, registry, groupRepo)
 	sessions := service.NewSessions(sessionRepo)
 	scenes := service.NewScenes(sceneRepo)
+	groups := service.NewGroups(groupRepo, modelRepo)
 	engine := enhancer.NewService(models, registry, sessionRepo, scenes)
 	gen := generator.NewService(models, registry)
 	router := httpapi.NewRouter(httpapi.Deps{
-		Models: models, Scenes: scenes, Sessions: sessions, Enhancer: engine, Generator: gen,
+		Models: models, Groups: groups, Scenes: scenes, Sessions: sessions,
+		Enhancer: engine, Generator: gen,
 	})
 	return httptest.NewServer(router), dir
 }

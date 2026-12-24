@@ -3,26 +3,37 @@ package model
 import "unicode/utf8"
 
 // Scene 是 v2.0 的场景/任务组合。is_builtin 只读，由服务端首次种子写入。
+// sort_order 按降序展示（数字越大越靠前）；show_in_workbench 控制是否出现在增强工作台。
 type Scene struct {
-	ID         string `json:"id"`
-	SceneKey   string `json:"scene_key"`
-	SceneLabel string `json:"scene_label"`
-	TaskType   string `json:"task_type"`
-	TaskLabel  string `json:"task_label"`
-	Rules      string `json:"rules"`
-	IsBuiltin  bool   `json:"is_builtin"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at"`
+	ID              string `json:"id"`
+	SceneKey        string `json:"scene_key"`
+	SceneLabel      string `json:"scene_label"`
+	TaskType        string `json:"task_type"`
+	TaskLabel       string `json:"task_label"`
+	Rules           string `json:"rules"`
+	IsBuiltin       bool   `json:"is_builtin"`
+	SortOrder       int    `json:"sort_order"`
+	ShowInWorkbench bool   `json:"show_in_workbench"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
 }
 
 // SceneWrite 用于 POST（全字段）与 PATCH（指针区分省略）。
 type SceneWrite struct {
-	SceneKey   *string `json:"scene_key"`
-	SceneLabel *string `json:"scene_label"`
-	TaskType   *string `json:"task_type"`
-	TaskLabel  *string `json:"task_label"`
-	Rules      *string `json:"rules"`
+	SceneKey        *string `json:"scene_key"`
+	SceneLabel      *string `json:"scene_label"`
+	TaskType        *string `json:"task_type"`
+	TaskLabel       *string `json:"task_label"`
+	Rules           *string `json:"rules"`
+	SortOrder       *int    `json:"sort_order"`
+	ShowInWorkbench *bool   `json:"show_in_workbench"`
 }
+
+// SceneSortOrderMin / SceneSortOrderMax 是排序值允许范围，防止整数溢出与误填。
+const (
+	SceneSortOrderMin = -100000
+	SceneSortOrderMax = 100000
+)
 
 // SceneList 与 openapi.yaml SceneList 一致；不分页。
 type SceneList struct {
@@ -135,17 +146,19 @@ GOOD OUTPUT EXAMPLE:
 
 // BuiltinSceneSpecs 是首次初始化种子的 9 个组合（不含 id 与时间戳）。
 // general/general 已删除：通用场景只保留有效的润色/提示词增强任务。
+// sort_order 按降序展示：development/prompt_enhance（通用）排序值最高，
+// 因此增强工作台默认选中「开发 / 通用」，不依赖前端写死任何 key。
 func BuiltinSceneSpecs() []Scene {
 	return []Scene{
-		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_generate", TaskLabel: "代码生成", Rules: DefaultRules, IsBuiltin: true},
-		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_debug", TaskLabel: "代码调试", Rules: DefaultRules, IsBuiltin: true},
-		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_refactor", TaskLabel: "代码重构", Rules: DefaultRules, IsBuiltin: true},
-		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_review", TaskLabel: "代码审查", Rules: DefaultRules, IsBuiltin: true},
-		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_explain", TaskLabel: "代码解释", Rules: DefaultRules, IsBuiltin: true},
-		{SceneKey: "development", SceneLabel: "开发", TaskType: "solution_design", TaskLabel: "方案设计", Rules: DefaultRules, IsBuiltin: true},
-		{SceneKey: "development", SceneLabel: "开发", TaskType: TaskTypeEnhance, TaskLabel: "通用", Rules: EnhanceRules, IsBuiltin: true},
-		{SceneKey: "general", SceneLabel: "通用", TaskType: TaskTypePolish, TaskLabel: "润色增强", Rules: PolishRules, IsBuiltin: true},
-		{SceneKey: "general", SceneLabel: "通用", TaskType: TaskTypeEnhance, TaskLabel: "提示词增强", Rules: EnhanceRules, IsBuiltin: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: TaskTypeEnhance, TaskLabel: "通用", Rules: EnhanceRules, IsBuiltin: true, SortOrder: 90, ShowInWorkbench: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_generate", TaskLabel: "代码生成", Rules: DefaultRules, IsBuiltin: true, SortOrder: 80, ShowInWorkbench: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_debug", TaskLabel: "代码调试", Rules: DefaultRules, IsBuiltin: true, SortOrder: 70, ShowInWorkbench: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_refactor", TaskLabel: "代码重构", Rules: DefaultRules, IsBuiltin: true, SortOrder: 60, ShowInWorkbench: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_review", TaskLabel: "代码审查", Rules: DefaultRules, IsBuiltin: true, SortOrder: 50, ShowInWorkbench: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: "code_explain", TaskLabel: "代码解释", Rules: DefaultRules, IsBuiltin: true, SortOrder: 40, ShowInWorkbench: true},
+		{SceneKey: "development", SceneLabel: "开发", TaskType: "solution_design", TaskLabel: "方案设计", Rules: DefaultRules, IsBuiltin: true, SortOrder: 30, ShowInWorkbench: true},
+		{SceneKey: "general", SceneLabel: "通用", TaskType: TaskTypeEnhance, TaskLabel: "提示词增强", Rules: EnhanceRules, IsBuiltin: true, SortOrder: 20, ShowInWorkbench: true},
+		{SceneKey: "general", SceneLabel: "通用", TaskType: TaskTypePolish, TaskLabel: "润色增强", Rules: PolishRules, IsBuiltin: true, SortOrder: 10, ShowInWorkbench: true},
 	}
 }
 

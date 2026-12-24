@@ -17,6 +17,12 @@ type Provider interface {
 	Complete(ctx context.Context, m model.ModelConfig, sys, user string) (string, model.Usage, error)
 }
 
+// ModelLister 是可选能力接口：支持列出上游可用模型的 Provider 额外实现。
+// Registry 用类型断言探测，不改动 SIGNED 的 Provider 接口。
+type ModelLister interface {
+	ListModels(ctx context.Context, m model.ModelConfig) (model.UpstreamModelList, error)
+}
+
 // Chunk 是两种 SSE 归一化后的唯一事件形态。
 type Chunk struct {
 	Delta string

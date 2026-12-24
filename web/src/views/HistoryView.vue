@@ -102,7 +102,16 @@ async function remove() {
   }
 }
 
-onMounted(() => { load(); store.loadScenes() })
+onMounted(() => { load(); store.loadScenes(); store.loadModels() })
+
+// 历史里的模型名可点：模型仍在则定位到该行，已删除则明确提示，历史记录本身保留。
+function gotoHistoryModel() {
+  if (!detail.value) return
+  const id = detail.value.model_id
+  detailId.value = ''
+  if (store.models.some((m) => m.id === id)) store.gotoModel(id)
+  else { store.navigate('models'); store.showToast('info', '模型已删除，历史记录仍保留') }
+}
 </script>
 
 <template>
@@ -186,7 +195,7 @@ onMounted(() => { load(); store.loadScenes() })
             <div class="meta-row">
               <span class="badge">{{ detail.scene }} · {{ detail.task_type }}</span>
               <span v-if="isSceneDeleted(detail.scene, detail.task_type)" class="field-hint">该场景已删除</span>
-              <span class="field-hint">{{ detail.model_name }}</span>
+              <button type="button" class="link-btn" :aria-label="`定位模型 ${detail.model_name}`" @click="gotoHistoryModel">{{ detail.model_name }}</button>
               <span class="field-hint num">{{ time(detail.created_at) }}</span>
               <span class="field-hint num">tokens {{ detail.usage.prompt_tokens }} / {{ detail.usage.completion_tokens }}</span>
             </div>

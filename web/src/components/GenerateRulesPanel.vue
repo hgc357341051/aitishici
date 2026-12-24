@@ -56,9 +56,10 @@ function onNoModel() { emit('goto-models'); goModels() }
       <select :id="`gen-rules-model-${context.scene_key ?? 'new'}`" v-model="modelId" class="select"
         :disabled="noModel || busy">
         <option value="" disabled>{{ store.modelsLoading ? '模型加载中…' : '请选择模型' }}</option>
-        <option v-for="m in store.models" :key="m.id" :value="m.id">{{ m.name }} · {{ m.model_name }}</option>
+        <option v-for="m in store.usableModels" :key="m.id" :value="m.id">{{ m.name }} · {{ m.model_name }}</option>
       </select>
       <button v-if="noModel" type="button" class="link-btn" @click="onNoModel">请先在模型管理添加模型</button>
+      <button v-else-if="modelId" type="button" class="link-btn" @click="goModels">定位此模型</button>
     </div>
 
     <div v-if="status === 'error'" class="banner banner-error" role="alert">

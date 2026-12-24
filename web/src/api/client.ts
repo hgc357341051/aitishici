@@ -1,12 +1,12 @@
 // 所有请求统一走这里：解析 {code,data,message} 信封，code≠0 抛结构化错误。
 // 网关身份由 X-Trim-Userid 注入，前端绝不传 uid；SSE 15s 无首字节回退非流式（一次）。
 import type {
-  Elements, EnhanceRequest, EnhanceResult, GenerateRulesRequest, GenerateRulesResult,
-  GenerateSceneRequest, GenerateSceneResult, Model, ModelWrite,
+  BatchResult, Elements, EnhanceRequest, EnhanceResult, GenerateRulesRequest, GenerateRulesResult,
+  GenerateSceneRequest, GenerateSceneResult, GroupWrite, ImportRequest, ImportResult,
+  InlineCatalogRequest, Model, ModelGroup, ModelWrite,
   Scene, SceneList, SceneWrite, Session, SessionPage, StreamEvent,
-  TestConnectionRequest, TestResult,
+  TestConnectionRequest, TestResult, UpstreamModelList,
 } from './types'
-
 export class ApiError extends Error {
   constructor(
     public readonly code: number,
@@ -17,19 +17,15 @@ export class ApiError extends Error {
     this.name = 'ApiError'
   }
 }
-
 class FallbackSignal extends Error {
   constructor() { super('stream-no-first-byte') }
 }
-
 const API_BASE = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/v1`
 const FIRST_BYTE_MS = 15000
 const STREAM_TOTAL_MS = 120000
-
 const EMPTY_ELEMENTS: Elements = {
   input_info: '', goal: '', context: '', constraints: '', output_structure: '', acceptance: '',
 }
-
 const ERROR_HINTS: Record<number, string> = {
   40001: '参数有误，请检查填写内容',
   40102: '请从飞牛 NAS 应用入口打开本应用',
@@ -49,13 +45,10 @@ const ERROR_HINTS: Record<number, string> = {
   50401: '模型响应超时，可调大超时或换一个模型',
   50001: '服务暂时不可用，请稍后手动重试',
 }
-
 function hint(code: number, fallback: string): string {
   return ERROR_HINTS[code] || fallback || '请求失败，请检查网络后手动重试'
 }
-
 interface Envelope<T> { code: number; data: T; message: string }
-
 async function parseEnvelope<T>(res: Response): Promise<Envelope<T>> {
   let env: Envelope<T> | null = null
   try { env = await res.json() as Envelope<T> } catch { /* 非 JSON 响应 */ }
@@ -67,7 +60,6 @@ async function parseEnvelope<T>(res: Response): Promise<Envelope<T>> {
   }
   return env
 }
-
 /** 保留 code=0 时的 message：后端用它提示「部分历史不可读」等降级信息。 */
 async function requestEnvelope<T>(path: string, init: RequestInit = {}, timeoutMs = 30000): Promise<Envelope<T>> {
   const controller = new AbortController()
@@ -91,14 +83,11 @@ async function requestEnvelope<T>(path: string, init: RequestInit = {}, timeoutM
     window.clearTimeout(timer)
   }
 }
-
 /** 生成耗时且消耗模型额度：超时放宽到 90s；失败不自动重试，由 UI 提供手动重试。 */
 const GENERATE_TIMEOUT_MS = 90000
-
 async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 30000): Promise<T> {
   return (await requestEnvelope<T>(path, init, timeoutMs)).data
 }
-
 /** POST /api/v1/scenes 无幂等键、不重试：同一时刻只允许一个在途创建请求（SPEC §15.3）。 */
 let scenePostInFlight = false
 
@@ -113,9 +102,43 @@ export const api = {
   deleteModel: (id: string) => request<void>(
     `/models/${encodeURIComponent(id)}`, { method: 'DELETE' },
   ),
+  listGroups: () => request<ModelGroup[]>('/model-groups'),
+  createGroup: (body: GroupWrite) => request<ModelGroup>('/model-groups', {
+    method: 'POST', body: JSON.stringify(body),
+  }),
+  updateGroup: (id: string, body: GroupWrite) => request<ModelGroup>(
+    `/model-groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) },
+  ),
+  deleteGroup: (id: string) => request<void>(
+    `/model-groups/${encodeURIComponent(id)}`, { method: 'DELETE' },
+  ),
   testModel: (body: TestConnectionRequest) => request<TestResult>('/models/test', {
     method: 'POST', body: JSON.stringify(body),
   }, 12000),
+  /** 拉取上游可用模型列表；上游失败是业务结果（ok=false），不抛 ApiError。 */
+  listAvailableModels: (id: string) => request<UpstreamModelList>(
+    `/models/available/${encodeURIComponent(id)}`, {}, 35000,
+  ),
+  /** 未保存的内联配置拉列表（新增模型批量导入前预览）。 */
+  listInlineModels: (body: InlineCatalogRequest) => request<UpstreamModelList>('/models/available', {
+    method: 'POST', body: JSON.stringify(body),
+  }, 35000),
+  /** 批量导入：同一供应商 + 一批模型名；部分成功合法（created/failed 明细）。 */
+  importModels: (body: ImportRequest) => request<ImportResult>('/models/import', {
+    method: 'POST', body: JSON.stringify(body),
+  }, 60000),
+  /** 批量删除：一次请求完成整批，返回成功数与未命中明细。 */
+  batchDeleteModels: (ids: string[]) => request<BatchResult>('/models/batch-delete', {
+    method: 'POST', body: JSON.stringify({ ids }),
+  }),
+  /** 批量启用/禁用：enabled 为显式目标值，false 是有效值不可省略。 */
+  batchSetModelEnabled: (ids: string[], enabled: boolean) => request<BatchResult>('/models/batch-status', {
+    method: 'POST', body: JSON.stringify({ ids, enabled }),
+  }),
+  /** 批量归类：group_id 空串表示移回未分组。 */
+  batchSetModelGroup: (ids: string[], groupId: string) => request<BatchResult>('/models/batch-group', {
+    method: 'POST', body: JSON.stringify({ ids, group_id: groupId }),
+  }),
   enhance: (body: EnhanceRequest) => request<EnhanceResult>('/enhance', {
     method: 'POST', body: JSON.stringify(body),
   }, 90000),

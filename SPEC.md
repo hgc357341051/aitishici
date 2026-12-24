@@ -498,11 +498,21 @@ v2.0 新增 `scenes.json`（结构、种子、兜底、锁与原子替换规则�
 | Method | Path | 说明 | 成功 |
 |---|---|---|---|
 | GET | `/api/v1/health` | 启动就绪探针（供 cmd/main 调用，无需鉴权） | 200 |
-| GET | `/api/v1/models` | 模型列表（Key 掩码） | 200 |
+| GET | `/api/v1/models` | 模型列表（Key 掩码；v2.8 增 `?group_id=` 服务端筛选） | 200 |
 | POST | `/api/v1/models` | 新增模型 | 201 |
 | PATCH | `/api/v1/models/{id}` | 修改模型（部分字段） | 200 |
 | DELETE | `/api/v1/models/{id}` | 删除模型 | 204 |
 | POST | `/api/v1/models/test` | 测试连接 | 200（结果含 ok） |
+| GET | `/api/v1/models/available/{id}` | 指定模型配置对应上游的可用模型列表（v2.6） | 200（结果含 ok） |
+| POST | `/api/v1/models/available` | 按未保存的内联配置拉上游模型列表（v2.7） | 200（结果含 ok） |
+| POST | `/api/v1/models/import` | 同一供应商配置一次导入多个模型（v2.7；v2.8 起只由保存动作调用） | 200（含 created/failed） |
+| GET | `/api/v1/model-groups` | 模型分组列表（v2.8，sort_order 降序） | 200 |
+| POST | `/api/v1/model-groups` | 新建分组（v2.8） | 201 |
+| PATCH | `/api/v1/model-groups/{id}` | 重命名/调整排序（v2.8） | 200 |
+| DELETE | `/api/v1/model-groups/{id}` | 删除分组（v2.8，成员回落未分组，不删模型） | 204 |
+| POST | `/api/v1/models/batch-delete` | 批量删除模型（v2.9，部分成功合法） | 200 |
+| POST | `/api/v1/models/batch-status` | 批量启用/禁用（v2.9，`enabled` 必填） | 200 |
+| POST | `/api/v1/models/batch-group` | 批量归入分组（v2.9，`group_id` 空串=未分组） | 200 |
 | POST | `/api/v1/enhance` | 非流式增强 | 200 |
 | POST | `/api/v1/enhance/stream` | SSE 流式增强 | 200 (SSE) |
 | GET | `/api/v1/sessions` | 会话列表（分页） | 200 |
@@ -544,6 +554,38 @@ v2.0 新增 `scenes.json`（结构、种子、兜底、锁与原子替换规则�
 ```
 
 响应：`{"ok":true,"latency_ms":842,"message":""}`；失败时仍返回 HTTP 200 + `{"ok":false,"reason":"auth","message":"鉴权失败（401）"}`（测试连接失败是预期业务结果，不是服务端错误）。`reason ∈ timeout|auth|rate_limit|upstream|invalid_response|invalid_config`。**绝不回显 Key 或上游原始错误正文。**
+
+**GET /api/v1/models/available/{id}**（v2.6）
+
+拉取指定已配置模型对应上游的真实可用模型列表：OpenAI 兼容走 `GET {base_url}/models`，Anthropic 走 `GET {base_url}/v1/models?limit=100`；预算 30s，返回按 `id` 去重升序。响应：`{"ok":true,"models":[{"id":"deepseek-chat","owned_by":"deepseek"}]}`。**上游失败是预期业务结果**：HTTP 200 + `{"ok":false,"models":[],"message":"获取模型列表失败：<安全摘要>"}`；密钥需重录、协议不支持目录、空列表同理各有明确 `message`。绝不回显 Key 或上游原始错误正文。列表只作选择参考，生成调用链仍走既有已配置模型，不落盘。前端只在「添加/编辑模型」弹窗内按需提供目录浮层（编辑态单选回填 `model_name`）；AI 生成面板与增强工作台只用已配置模型的 select，不展示目录，避免重复控件。目录不可用时回落手输，不锁死表单；鉴权失败（`auth`）与本地密钥解密失败的 `message` 均为可操作指引（在 ③ API Key 填入有效密钥后重试），不回显上游正文或密钥。
+
+**POST /api/v1/models/available**（v2.7）
+
+用请求体里的**未保存内联配置**（`protocol`/`base_url`/`api_key`/`custom_headers`）拉同一份上游目录，语义与响应同 GET 端点；供新增模型弹窗在保存前预览并批量勾选，无需先创建一条模型记录。配置校验失败或上游失败一律 HTTP 200 + `ok=false` + 安全 `message`，与 `POST /models/test` 同范式。**编辑态在 API Key 输入框填入新值时走此端点**（用表单当前值而非已存密文），使密钥失效后无需先保存即可重试拉列表。
+
+**POST /api/v1/models/import**（v2.7）
+
+请求 `{"base":{"protocol":"...","base_url":"...","api_key":"...","timeout_ms":30000},"model_names":["m-a","m-b"]}`，响应 `{"created":[<ModelView>],"failed":[{"model_name":"m-b","reason":"..."}]}`。按同一供应商配置一次创建多条模型：显示名默认取模型名，与现有显示名冲突自动加 `-2`…`-9` 后缀（只改显示名，`model_name` 保持上游原值）；`model_names` 为空返回 40001。**部分成功是合法结果**，每条独立判定、已写入的不回滚，只有全部失败才返回 40901。**已有模型数计入 30 个上限**，超出与同一 `(base_url, model_name)` 已配置的条目进 `failed`，不产生重复配置；前端目录浮层同步把已配置项禁勾并标注「已添加」，后端兜底。
+
+**GET /api/v1/model-groups**、**POST /api/v1/model-groups**、**PATCH/DELETE /api/v1/model-groups/{id}**（v2.8）
+
+分组是独立资源，落 `users/u_<uid>/groups.json`（0600，原子替换+文件锁），按 `sort_order` 降序返回（同值按 `created_at`/`id` 稳定兜底）。`name` 1–30 字符、uid 内唯一、最多 20 个；重名 40901，空名/超长/超限 40001，不存在 40401，不新增错误码。**删除分组绝不级联删除模型**：只把成员 `group_id` 置空，模型记录、API Key 密文与历史会话全部保留。
+
+`ModelWrite` / `Model` 增可选 `group_id`（空串=未分组），旧 `models.json` 无此字段时视为未分组，**零数据迁移**、版本号不变、无需重加密密文；归类不影响 `configKey` 去重规则。指向不存在的分组返回 40001。`GET /api/v1/models?group_id=<id>` 服务端筛选：参数存在即筛选，空值专指未分组，不传=全部。
+
+前端硬规则：**勾选不发请求、保存才导入**；**删除分组不删模型**。模型管理页提供分组筛选条（带各自计数）、分组 CRUD、行内「移动到分组」；添加/编辑模型弹窗提供分组选择并继承到批量导入。所有引用模型的位置（增强工作台、AI 生成面板、场景表单跳转链、目录「已添加」标记、历史详情模型名）统一走 `gotoModel` / `gotoGroup` 一次性定位状态：切到模型管理页、必要时自动切换分组、滚动到目标行并高亮；目标已删给明确 toast，不静默、不报错。
+
+**POST /api/v1/models/import**（v2.8 补充）
+
+导入只由「保存模型」动作触发，目录浮层不再有导入按钮。`base` 必须携带完整高级配置（capabilities / timeout_ms / custom_headers / max_input_tokens / max_output_tokens / group_id），服务端在写入前整批校验，任一非法返回 40001 且 **0 条创建**，不出现「部分导入了但配置错」。一次保存只发一次导入请求；部分成功仍是合法结果，已写入不回滚，`created/failed` 明细如实返回。断网失败保留勾选与已填高级项，用户手动重试，绝不自动重发导入。
+
+**POST /api/v1/models/batch-delete**、**POST /api/v1/models/batch-status**、**POST /api/v1/models/batch-group**（v2.9）
+
+三个批量端点各司其职、与 `POST /models/import` 同范式：请求分别带 `ids[]`、`ids[]+enabled`(布尔必填)、`ids[]+group_id`(必填，空串=未分组)，响应统一 `{"succeeded":<int>,"failed":[{"id":"...","reason":"..."}]}`。`ids` 去重后最多 30 项，空数组/非法 id/缺 `enabled`/缺 `group_id`/指向不存在分组返回 40001 且 0 条变更。整批变更在**单次文件锁**内完成，不产生中间态、不重复加解密；不存在的 id 只进 `failed`，不中断同批其他条目，**部分成功是合法结果**，不新增错误码。单条「移动到分组」复用批量归类端点（`ids` 长度为 1）。
+
+`ModelWrite` / `Model` 增可选 `enabled`（布尔）：落盘用 `enabled,omitempty` 指针区分「旧数据未设置」与「显式停用」，旧 `models.json` 无此字段时服务端按 `true` 派生，**零迁移**、无需重加密密文。POST 省略=启用，PATCH 省略=保持原值；单条切换直接复用 `PATCH /api/v1/models/{id}` 的 `enabled` 字段，不新增端点。停用只影响工作台与生成面板的模型可选列表（`usableModels`），不改配置、密钥密文与历史会话；已选中模型被停用时前端收敛到第一个可用模型，避免拿停用 ID 提交。
+
+模型管理页硬规则：**批量删除必须二次确认**（写明不可恢复、列出待删名称）；批量归类必须选择目标分组；启用/停用可直接执行但必须给结果反馈。批量条提供多选/全选当前/清空、处理中锁定、成功/部分失败/失败三类反馈；筛选或刷新后剔除失效勾选；与单条编辑/删除/测试/归类互不冲突。
 
 **POST /api/v1/enhance**
 
@@ -990,6 +1032,9 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 | **v2.2** | **2026-12-22** | **范围变更 · 新增内置任务「润色增强」**。种子 7→8，新增 `general/prompt_polish`（润色增强）及其内置 `polishRules`；该任务以 `polishRules` 全文直接作为 system message、user message 原样发送草稿，不套六要素骨架，`ParseElements` 跳过、结果按原文展示，前端流式/历史详情均不误报格式不符；其余 7 项六节骨架、所有 v1/v2 端点、字段名、类型、语义一律未改。就地更新 §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.10 | 高见远 |
 | **v2.4** | **2026-12-23** | **范围变更 · 统一内置提示词模板与场景精简**。删除 `general/general` 内置项，新增 `development/prompt_enhance`（标签「通用」），种子维持 9 项；从 `DefaultRules`/`EnhanceRules`/`PolishRules` 移除 `{{SCENE_LABEL}}`/`{{SCENE_KEY}}`/`{{TASK_LABEL}}`/`{{RULES}}`/`{{USER_INPUT}}` 占位符，统一以 `USER INPUT:` 分隔并以 `{{ 用户输入的内容 }}` 作输入嵌入占位符；`BuildPrompt` 统一拆分与替换，`BuiltinRulesFor` 按 task_type 回落；`generate/scene` 产出模板一律配置内置 Rules，不依赖外部规则；就地更新 §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.2 / §16.3 / §16.4 | 高见远 |
 | **v2.3** | **2026-12-23** | **范围变更 · 新增内置任务「提示词增强」**。种子 8→9，新增 `general/prompt_enhance`（提示词增强）及其内置 `enhanceRules` 英文模板；以 `USER INPUT:` 为界拆成 system/user，`{{ 用户输入的内容 }}` 一次性纯文本替换，附加场景/任务类型元信息；不套六要素、跳过 `ParseElements`、结果按原文展示；其余 7 项六节骨架与 `prompt_polish`、所有 v1/v2 端点、字段名、类型、语义一律未改。就地更新 §3 / §7.1 / §15.1.1 / §15.1.2 / §15.1.3 / §16.10 | 高见远 |
+| **v2.8** | **2026-12-24** | **范围变更 · 模型分组与「保存即导入」**。新增 `/api/v1/model-groups` 4 端点与 `GET /api/v1/models?group_id=` 服务端筛选；`ModelWrite`/`Model` 增可选 `group_id`（旧数据零迁移）；删除分组不删模型，成员回落未分组；`openapi.yaml` 增 2 path / 2 schema 并升 v2.8 说明；**导入只由「保存模型」动作触发**，勾选不发写请求，`base` 高级配置整批校验、非法 0 条创建；前端新增分组筛选条/CRUD/行内归类、全引用点 `gotoModel`/`gotoGroup` 一次性定位、`ModelGroupField`/`ModelGroupBar`/`ModelGroupManager` 拆件控规模；新增 `integration_model_groups_test.go`。**v1/v2 既有端点、字段名、类型、语义与错误码一律未改**；就地更新 §6.2 / §6.3 / §14 | 高见远 |
+| **v2.9** | **2026-12-24** | **范围变更 · 模型批量操作与开关状态**。新增 `/api/v1/models/batch-delete`、`/batch-status`、`/batch-group` 3 端点与 `BatchResult`/`BatchFailure` 契约，单次文件锁内整批变更、未命中 id 只进 `failed`、部分成功合法、不新增错误码；`ModelWrite`/`Model` 增可选 `enabled`（旧数据零迁移按 true 派生），单条切换复用既有 PATCH；`openapi.yaml` 增 3 path / 5 schema 与 v2.9 说明；前端模型列表重构为「选择 + 批量条 + 分层表格」：多选/全选/清空、二次确认、加载态、成功/失败反馈、批量启停与批量归类、状态开关与分组标识、`ModelRow`/`ModelBulkBar`/`ModelBatchDialogs` 拆件控规模；工作台/生成面板改列 `usableModels`；新增 `integration_models_batch_test.go`。**v1/v2 既有端点、字段名、类型、语义与错误码一律未改**；就地更新 §6.2 / §6.3 / §14 | 高见远 |
+| **v2.6** | **2026-12-24** | **范围变更 · 上游模型目录与统一模型选择**。新增 `GET /api/v1/models/available/{id}`（OpenAI 兼容 `GET {base_url}/models` / Anthropic `GET {base_url}/v1/models?limit=100`，id 去重升序，上游失败 ok=false + 安全摘要，不落盘）；`openapi.yaml` 升 document version 1.4.0（新增 1 path / 2 schema）；前端模型表单（编辑态默认拉取并选中当前配置 model_name）、AI 生成面板与增强工作台统一提供上游模型下拉（`useModelCatalog` / `ModelCatalogSelect`），目录不可用回落手输/当前配置；`ModelForm` 高级配置拆出 `ModelAdvancedSection` 控单文件规模。**v1/v2 既有端点、字段名、类型、语义未改**；就地更新 §6.2 / §6.3 | 高见远 |
 
 ---
 
@@ -1042,25 +1087,29 @@ SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 | `task_label` | string | 1–30 字符，必填 | UI 显示名 |
 | `rules` | string | 0–8000 字符 | 可编辑「工作规则」正文；空串/全空白 → 回落内置默认规则集 |
 | `is_builtin` | bool | **只读**，客户端传入忽略 | 仅表示「首次种子写入」，不具特权：可改、可删 |
+| `sort_order` | int | -100000–100000，默认 0 | 排序值，**降序展示（数字越大越靠前）**；越界 42208 |
+| `show_in_workbench` | bool | 默认 true | 是否显示在增强工作台选择器；false 仅隐藏入口，不删除、不影响增强接口 |
 | `created_at` / `updated_at` | RFC3339 | 服务端维护 | — |
 
 **唯一约束**：`(scene_key, task_type)` 在当前 uid 内唯一，重复返回 **40902**。改 `scene_key` 或 `task_type` 视为新组合，若已存在同样 40902。
 
 **种子规则（D1 的关键）**：仅当 `scenes.json` **文件不存在**时，写入下表 9 项种子并把 `is_builtin=true`；**文件存在（哪怕 `items=[]`）绝不重新播种**，否则用户删不掉内置项。升级路径也不补种。
 
-| # | scene_key | scene_label | task_type | task_label |
-|---|---|---|---|---|
-| 1 | `development` | 开发 | `code_generate` | 代码生成 |
-| 2 | `development` | 开发 | `code_debug` | 代码调试 |
-| 3 | `development` | 开发 | `code_refactor` | 代码重构 |
-| 4 | `development` | 开发 | `code_review` | 代码审查 |
-| 5 | `development` | 开发 | `code_explain` | 代码解释 |
-| 6 | `development` | 开发 | `solution_design` | 方案设计 |
-| 7 | `development` | 开发 | `prompt_enhance` | 通用 |
-| 8 | `general` | 通用 | `prompt_polish` | 润色增强 |
-| 9 | `general` | 通用 | `prompt_enhance` | 提示词增强 |
+| # | scene_key | scene_label | task_type | task_label | sort_order | show_in_workbench |
+|---|---|---|---|---|---|---|
+| 1 | `development` | 开发 | `prompt_enhance` | 通用 | 90 | true |
+| 2 | `development` | 开发 | `code_generate` | 代码生成 | 80 | true |
+| 3 | `development` | 开发 | `code_debug` | 代码调试 | 70 | true |
+| 4 | `development` | 开发 | `code_refactor` | 代码重构 | 60 | true |
+| 5 | `development` | 开发 | `code_review` | 代码审查 | 50 | true |
+| 6 | `development` | 开发 | `code_explain` | 代码解释 | 40 | true |
+| 7 | `development` | 开发 | `solution_design` | 方案设计 | 30 | true |
+| 8 | `general` | 通用 | `prompt_enhance` | 提示词增强 | 20 | true |
+| 9 | `general` | 通用 | `prompt_polish` | 润色增强 | 10 | true |
 
-`general/general` 已删除：通用场景只保留有效的润色/提示词增强任务。种子项 1–6 的 `rules` 写 §15.1.2 的 `defaultRules`；第 8 项 `prompt_polish` 写 `polishRules`；第 7、9 项 `prompt_enhance` 写 `enhanceRules`。全部种子自带内置模板全文，`prompt_enhance` 按 `(scene_key, task_type)` 区分：开发场景标签「通用」，通用场景标签「提示词增强」。
+**v2.5 排序与显示规则**：`GET /api/v1/scenes` 按 `sort_order` 降序返回（同值按 `created_at`/`id` 稳定排序）；增强工作台先按 `show_in_workbench` 过滤，再按 `scene_key` 分组并保持降序，默认选中排序最高项（内置种子即「开发 / 通用」，不写死任何 key）。`POST /api/v1/scenes` 省略 `sort_order` 取当前最大值 + 1（上限 100000）、省略 `show_in_workbench` 默认 `true`，保证「新增组合」保存后立即出现在工作台最前；`PATCH` 省略字段保持原值。旧版 `scenes.json` 缺字段时回落 `0` / `true`，绝不隐藏已有组合；全部组合被隐藏时工作台给出明确引导，不静默置空。
+
+`general/general` 已删除：通用场景只保留有效的润色/提示词增强任务。上表第 2–7 项（开发场景的 6 个代码任务）的 `rules` 写 §15.1.2 的 `defaultRules`；第 9 项 `prompt_polish` 写 `polishRules`；第 1、8 项 `prompt_enhance` 写 `enhanceRules`。全部种子自带内置模板全文，`prompt_enhance` 按 `(scene_key, task_type)` 区分：开发场景标签「通用」，通用场景标签「提示词增强」。
 
 #### 15.1.2 统一提示词模板（v2.4 取代 D2 的固定骨架 + 注入段）
 

@@ -13,6 +13,7 @@ var prefixes = []string{"/api/v1", gatewayBase + "/api/v1"}
 // Deps 由 cmd/prompt-enhancer 装配；httpapi 不自行构造任何依赖。
 type Deps struct {
 	Models    *service.ModelService
+	Groups    *service.GroupService
 	Scenes    *service.SceneService
 	Sessions  *service.SessionService
 	Enhancer  *enhancer.Service
@@ -40,8 +41,18 @@ func (a *api) routes(mux *http.ServeMux, p string) {
 	mux.HandleFunc("GET "+p+"/models", withUID(a.deps.DevUID, a.listModels))
 	mux.HandleFunc("POST "+p+"/models", withUID(a.deps.DevUID, a.createModel))
 	mux.HandleFunc("POST "+p+"/models/test", withUID(a.deps.DevUID, a.testModel))
+	mux.HandleFunc("POST "+p+"/models/available", withUID(a.deps.DevUID, a.inlineAvailableModels))
+	mux.HandleFunc("GET "+p+"/models/available/{id}", withUID(a.deps.DevUID, a.availableModels))
+	mux.HandleFunc("POST "+p+"/models/import", withUID(a.deps.DevUID, a.importModels))
+	mux.HandleFunc("POST "+p+"/models/batch-delete", withUID(a.deps.DevUID, a.batchDeleteModels))
+	mux.HandleFunc("POST "+p+"/models/batch-status", withUID(a.deps.DevUID, a.batchSetModelStatus))
+	mux.HandleFunc("POST "+p+"/models/batch-group", withUID(a.deps.DevUID, a.batchSetModelGroup))
 	mux.HandleFunc("PATCH "+p+"/models/{id}", withUID(a.deps.DevUID, a.updateModel))
 	mux.HandleFunc("DELETE "+p+"/models/{id}", withUID(a.deps.DevUID, a.deleteModel))
+	mux.HandleFunc("GET "+p+"/model-groups", withUID(a.deps.DevUID, a.listGroups))
+	mux.HandleFunc("POST "+p+"/model-groups", withUID(a.deps.DevUID, a.createGroup))
+	mux.HandleFunc("PATCH "+p+"/model-groups/{id}", withUID(a.deps.DevUID, a.updateGroup))
+	mux.HandleFunc("DELETE "+p+"/model-groups/{id}", withUID(a.deps.DevUID, a.deleteGroup))
 	mux.HandleFunc("POST "+p+"/enhance", withUID(a.deps.DevUID, a.enhance))
 	mux.HandleFunc("POST "+p+"/enhance/stream", withUID(a.deps.DevUID, a.enhanceStream))
 	mux.HandleFunc("POST "+p+"/generate/scene", withUID(a.deps.DevUID, a.generateScene))

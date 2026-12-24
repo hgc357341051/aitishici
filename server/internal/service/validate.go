@@ -39,6 +39,16 @@ func normalizeWrite(in model.ModelWrite, base *model.ModelConfig) (model.ModelCo
 	if in.ModelName != nil {
 		out.ModelName = *in.ModelName
 	}
+	// GroupID 为空串表示显式移回未分组；省略表示保持原值。
+	if in.GroupID != nil {
+		out.GroupID = *in.GroupID
+	}
+	// Enabled 省略表示保持原值（含旧数据 nil=启用）；新建默认启用。
+	if in.Enabled != nil {
+		out.Enabled = boolPtr(*in.Enabled)
+	} else if base == nil {
+		out.Enabled = boolPtr(true)
+	}
 	if in.TimeoutMS != nil {
 		out.TimeoutMS = *in.TimeoutMS
 	} else if base == nil {
@@ -101,6 +111,7 @@ func validateTokenLimit(value *int, max int, field string) error {
 }
 
 func intPtr(v int) *int { return &v }
+func boolPtr(v bool) *bool { return &v }
 
 func validateHeaders(headers map[string]string) error {
 	if len(headers) > 10 {

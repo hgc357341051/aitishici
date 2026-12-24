@@ -68,6 +68,23 @@ func (s *SceneService) Create(uid string, in model.SceneWrite) (model.Scene, err
 		if hasSceneKey(f.Items, item.SceneKey, item.TaskType, "") {
 			return model.NewError(model.CodeSceneConflict, "场景/任务组合已存在")
 		}
+		// 新增组合默认排在现有最高排序值之前，确保「新增组合」保存后立刻出现在
+		// 场景列表与增强工作台顶部；显式传 sort_order 时尊重用户指定值。
+		if in.SortOrder == nil {
+			maxOrder := 0
+			for _, existing := range f.Items {
+				if existing.SortOrder > maxOrder {
+					maxOrder = existing.SortOrder
+				}
+			}
+			item.SortOrder = maxOrder + 1
+			if item.SortOrder > model.SceneSortOrderMax {
+				item.SortOrder = model.SceneSortOrderMax
+			}
+		}
+		if in.ShowInWorkbench == nil {
+			item.ShowInWorkbench = true
+		}
 		f.Items = append(f.Items, item)
 		return nil
 	})
@@ -200,6 +217,12 @@ func normalizeSceneWrite(in model.SceneWrite, base *model.Scene, creating bool) 
 	if in.Rules != nil {
 		out.Rules = *in.Rules
 	}
+	if in.SortOrder != nil {
+		out.SortOrder = *in.SortOrder
+	}
+	if in.ShowInWorkbench != nil {
+		out.ShowInWorkbench = *in.ShowInWorkbench
+	}
 	if err := validateSceneFields(out); err != nil {
 		return out, err
 	}
@@ -224,6 +247,9 @@ func validateSceneFields(item model.Scene) error {
 	}
 	if err := validateLabel("task_label", item.TaskLabel); err != nil {
 		return err
+	}
+	if item.SortOrder < model.SceneSortOrderMin || item.SortOrder > model.SceneSortOrderMax {
+		return model.NewError(model.CodeInvalidRules, "sort_order 必须在 -100000..100000 之间")
 	}
 	return model.ValidateSceneRules(item.Rules)
 }

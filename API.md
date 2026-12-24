@@ -48,6 +48,16 @@
 | PATCH | /api/v1/scenes/{id} | 修改场景/任务组合，含工作规则（v2.0） | 200 |
 | DELETE | /api/v1/scenes/{id} | 删除场景/任务组合，可删内置项（v2.0） | 204 |
 | POST | /api/v1/generate/scene | AI 生成场景/任务组合，回填表单不落盘（v2.1） | 200 |
+| GET | /api/v1/models/available/{id} | 获取指定模型配置对应上游的可用模型列表（v2.6） | 200 |
+| POST | /api/v1/models/available | 按未保存的内联配置拉取上游模型列表（v2.7） | 200 |
+| POST | /api/v1/models/import | 同一供应商配置一次导入多个模型（v2.7，部分成功合法；v2.8 起只由「保存模型」动作调用） | 200 |
+| GET | /api/v1/model-groups | 模型分组列表（v2.8，sort_order 降序） | 200 |
+| POST | /api/v1/model-groups | 新建分组（v2.8，name 1–30 字、uid 内唯一、上限 20 个） | 201 |
+| PATCH | /api/v1/model-groups/{id} | 重命名/调整排序（v2.8） | 200 |
+| DELETE | /api/v1/model-groups/{id} | 删除分组（v2.8，成员回落未分组，不删模型） | 204 |
+| POST | /api/v1/models/batch-delete | 批量删除模型（v2.9，部分成功合法） | 200 |
+| POST | /api/v1/models/batch-status | 批量启用/禁用（v2.9，enabled 必填） | 200 |
+| POST | /api/v1/models/batch-group | 批量归入分组（v2.9，group_id 空串=未分组） | 200 |
 | POST | /api/v1/generate/rules | AI 生成增强器工作规则，原样返回（v2.1） | 200 |
 
 ## 关键字段
@@ -56,8 +66,15 @@
   - v2.0 新增：`capabilities.thinking`、`capabilities.custom_protocol`（布尔，仅存储）；`max_input_tokens`(0..262144, 0/null=使用提供商默认值)、`max_output_tokens`(0..65536, 0/null=使用提供商默认值)。**四个新增字段均为能力标记，不参与 Provider 请求**；`max_tokens` 仍由服务端模板固定 4096。v1 的 `tools`/`images`/`multimodal`/`responses_api` 语义不变。
   - `model_name` UI 占位：`输入模型参数值，例如 gpt-4o 或 openai/gpt-4o`。
 - `Model`：同上但 `api_key` 换成 `api_key_masked`；另有 `id`/`created_at`/`updated_at`；v2.0 回传新增字段。
-- `Scene` / `SceneWrite`（v2.0）：`id`、`scene_key`、`scene_label`、`task_type`、`task_label`、`rules`(工作规则，0–8000 字符)、`is_builtin`(只读)、`created_at`、`updated_at`；落 `users/u_<uid>/scenes.json`。唯一约束 `(scene_key, task_type)`，重复 40902。**v2.1 起 `rules` 内容格式完全不限**：可含六节标题字面量与 `{{`，8000 仅为资源上限，不再触发 42208。**解禁范围严格限于 `rules`**：`scene_label` / `task_label` 作为骨架显示名，仍禁止 `## ①`…`## ⑥` 标题字面量、`{{` 占位符与换行，非法返回 42208（见 `validateLabel`）；AI 生成回填 label 后前端即时校验，避免保存时被后端拒。
+  - v2.8 增量：`ModelWrite.group_id` / `Model.group_id`（可选，空串=未分组）。旧 `models.json` 无此字段时视为未分组，**无需数据迁移**；指向不存在的分组返回 40001。`GET /api/v1/models?group_id=<id>` 服务端筛选，参数存在即筛选、空值专指未分组，与不传（全部）严格区分。
+  - v2.9 增量：`ModelWrite.enabled` / `Model.enabled`（布尔，POST 省略=启用，PATCH 省略=保持，`false`=停用）。落盘用 `enabled,omitempty` 指针，旧 `models.json` 无此字段时服务端按 `true` 派生，**零迁移**。停用只影响工作台与生成面板的可选性，不改配置、密钥密文与历史会话；单条切换复用 `PATCH /api/v1/models/{id}`。
+- `ModelGroup` / `GroupWrite`（v2.8）：`id`、`name`(1–30，uid 内唯一)、`sort_order`(降序)、`created_at`、`updated_at`；落 `users/u_<uid>/groups.json`（0600，原子替换+文件锁）。**删除分组绝不级联删除模型**：只把成员 `group_id` 置空，模型与密钥密文、历史会话全部保留；重名 40901、空名/超长/超限 40001、不存在 40401，不新增错误码。
+- `Scene` / `SceneWrite`（v2.0，v2.5 扩展）：`id`、`scene_key`、`scene_label`、`task_type`、`task_label`、`rules`(工作规则，0–8000 字符)、`is_builtin`(只读)、`sort_order`(整数 -100000–100000，降序展示，数字越大越靠前)、`show_in_workbench`(布尔，控制增强工作台选择器是否显示)、`created_at`、`updated_at`；落 `users/u_<uid>/scenes.json`。唯一约束 `(scene_key, task_type)`，重复 40902。**v2.1 起 `rules` 内容格式完全不限**：可含六节标题字面量与 `{{`，8000 仅为资源上限，不再触发 42208。**解禁范围严格限于 `rules`**：`scene_label` / `task_label` 作为骨架显示名，仍禁止 `## ①`…`## ⑥` 标题字面量、`{{` 占位符与换行，非法返回 42208（见 `validateLabel`）；AI 生成回填 label 后前端即时校验，避免保存时被后端拒。**v2.5 排序与开关**：`GET /api/v1/scenes` 按 `sort_order` 降序返回；`POST` 省略 `sort_order` 取当前最大值 + 1、省略 `show_in_workbench` 默认 `true`（新增组合立刻排在工作台最前）；`PATCH` 省略则保持原值；`sort_order` 越界返回 42208；旧 `scenes.json` 缺字段时回落 `0` / `true`，绝不隐藏既有组合；`show_in_workbench=false` 仅隐藏工作台入口，仍保留在场景列表、增强接口与历史记录中。
 - `GenerateSceneRequest` / `GenerateSceneResult`（v2.1，v2.4 调整 rules 来源）：请求 `description`(1–2000)、`model_id`；响应 `scene_key`/`task_type`(均 `^[a-z][a-z0-9_]{1,63}$`)、`scene_label`/`task_label`(1–30)、`rules`(服务端按 `BuiltinRulesFor(task_type)` 填充内置模板，不依赖 AI 输出或外部规则)。服务端不落盘，用户确认后再 `POST /api/v1/scenes`。
+- `UpstreamModelList`（v2.6，`GET /api/v1/models/available/{id}` 与 v2.7 `POST /api/v1/models/available` 共用）：`ok`、`models[]`(`id` 必填，`display_name`/`owned_by` 可选)、`message`。OpenAI 兼容走 `GET {base_url}/models`，Anthropic 走 `GET {base_url}/v1/models?limit=100`；返回按 `id` 去重升序。**上游失败是业务结果**：HTTP 200 + `ok=false` + 安全 `message`（密钥需重录 / 协议不支持 / 归一化的上游错误摘要），绝不回显上游错误正文；空列表 `ok=true` 且 `message` 提示手输；**鉴权失败（`auth`）的 `message` 必须给可操作指引**（提示在 ③ API Key 重新录入有效密钥后重试），不回显上游正文。目录只在「添加/编辑模型」弹窗内按需展示：编辑态按已存配置拉取、单选回填 `model_name`；新增态用内联配置拉取、多选勾选「待导入清单」（勾选不发写请求，由保存动作导入）；编辑态在 ③ API Key 填入新值时同样走内联端点，绕开已失效的本地密文，无需先保存即可重试。AI 生成面板与增强工作台不展示目录，只用已配置模型的 select，避免重复控件。
+- `InlineCatalogRequest`（v2.7，`POST /api/v1/models/available`）：`protocol`、`base_url`、`api_key`、`custom_headers`；用未落盘的内联配置拉列表，与 `TestConnectionRequest` 同范式。校验失败仍返回 HTTP 200 + `ok=false` + 安全 `message`。
+- `ImportRequest` / `ImportResult`（v2.7，`POST /api/v1/models/import`）：请求 `base`(`ModelWrite`，`name`/`model_name` 由服务端按模型名生成)、`model_names[]`；响应 `created[]`(`ModelView`)、`failed[]`(`model_name`+`reason`)。**v2.8 起 `base` 必须携带完整高级配置**（capabilities/timeout_ms/custom_headers/token 档位/group_id），服务端在导入前整批校验，任一非法返回 40001 且 **0 条创建**；`base.group_id` 继承到每条新模型。显示名默认取模型名，与现有显示名冲突自动加 `-2`…`-9` 后缀（后缀只改显示名，`model_name` 保持上游原值）；**部分成功是合法结果**，全部失败才返回 40901。已有模型数计入 **30 个上限**，超出条目进 `failed`；同一 `(base_url, model_name)` 已配置时进 `failed`，不产生重复条目。
+- `BatchIDsRequest` / `BatchStatusRequest` / `BatchGroupRequest` / `BatchResult`（v2.9）：批量删除请求 `ids[]`；批量启停请求 `ids[]` + `enabled`(布尔，必填)；批量归类请求 `ids[]` + `group_id`(必填，空串=未分组)。三者响应统一为 `BatchResult`：`succeeded`(实际变更条数) + `failed[]`(`id`+`reason`)。**ids 去重后最多 30 项**；空数组/非法 id/缺 `enabled`/缺 `group_id`/指向不存在分组返回 40001，参数非法时 0 条变更。单次文件锁内完成整批变更，不产生中间态；不存在的 id 只进 `failed`，不中断同批其他条目，**部分成功是合法结果**，不新增错误码。单条「移动到分组」可复用批量归类端点（`ids` 长度为 1）。
 - `GenerateRulesRequest` / `GenerateRulesResult`（v2.1）：请求 `description`(1–2000)、`model_id`，可选上下文 `scene_key`/`task_type`(≤64)、`scene_label`/`task_label`(≤30)；响应 `rules`(纯文本，服务端不改写、不加标题、不套模板、不截断语义)。
 - `EnhanceRequest`：`input`(1–8000)、`scene`、`task_type`、`model_id`、`stream`。**v2.0 起 scene/task_type 由 `GET /api/v1/scenes` 动态校验，写死枚举取消**；字段类型/必填性不变，v2.4 的内置 9 个组合值仍有效（未被删除时）；引用已删除组合返回 42207。
 - `EnhanceResult`：`id`/`enhanced`/`elements`(六要素)/`usage`/`created_at`。

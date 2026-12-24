@@ -28,6 +28,10 @@ type CipherValue struct {
 type ModelConfig struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
+	// GroupID 是可选归类字段：旧数据缺失时为空字符串，表示未分组，无需迁移。
+	GroupID string `json:"group_id,omitempty"`
+	// Enabled 用指针区分「旧数据未设置」与「显式禁用」：nil 视为启用，零迁移。
+	Enabled         *bool             `json:"enabled,omitempty"`
 	Protocol        string            `json:"protocol"`
 	BaseURL         string            `json:"base_url"`
 	APIKey          *CipherValue      `json:"api_key,omitempty"`
@@ -47,6 +51,8 @@ type ModelConfig struct {
 // api_key 省略 = nil；空字符串 = 清空。
 type ModelWrite struct {
 	Name            *string           `json:"name"`
+	GroupID         *string           `json:"group_id"`
+	Enabled         *bool             `json:"enabled"`
 	Protocol        *string           `json:"protocol"`
 	BaseURL         *string           `json:"base_url"`
 	APIKey          *string           `json:"api_key"`

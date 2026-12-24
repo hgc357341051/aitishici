@@ -122,3 +122,4 @@ func emit(ctx context.Context, chunks chan<- Chunk, chunk Chunk, blocking bool) 
 }
 
 const httpMethodPost = "POST"
+const httpMethodGet = "GET"

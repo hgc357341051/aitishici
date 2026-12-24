@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import {
   AlertCircle, CheckCircle2, CircleHelp, Heart, History, Info, Layers,
-  Plus, Server, Wand2, X,
+  LogOut, Plus, Server, Wand2, X,
 } from 'lucide-vue-next'
 import { useAppStore, type ViewKey } from './stores/app'
 import HomeView from './views/HomeView.vue'
@@ -11,8 +11,10 @@ import HistoryView from './views/HistoryView.vue'
 import ModelListView from './views/ModelListView.vue'
 import AboutView from './views/AboutView.vue'
 import ModelForm from './components/ModelForm.vue'
+import type { ImportResult } from './api/types'
 
 const store = useAppStore()
+onMounted(() => { store.loadGroups(); store.loadModels() })
 
 // 一级入口固定 5 项（DESIGN §18.1）：移除「六要素设置」与整个「即将开放」分组。
 // 原 nav-foot 的版本信息移到「关于 / 帮助」页展示，侧栏底部只留一个动作。
@@ -25,6 +27,9 @@ const navItems = [
 ]
 const currentLabel = computed(() => navItems.find((i) => i.key === store.activeView)?.label ?? '')
 
+// 桌面壳注入 window.__DESKTOP__；浏览器打开时无此标记，退出按钮隐藏。
+const isDesktopShell = typeof window !== 'undefined' && Boolean((window as unknown as { __DESKTOP__?: boolean }).__DESKTOP__)
+
 function toastIcon(kind: 'success' | 'error' | 'info') {
   return kind === 'success' ? CheckCircle2 : kind === 'error' ? AlertCircle : Info
 }
@@ -32,7 +37,20 @@ function toastIcon(kind: 'success' | 'error' | 'info') {
 function onSaved() {
   store.closeModelForm()
   store.loadModels(true)
+  store.loadGroups(true)
   store.showToast('success', '模型已保存')
+}
+
+// 导入只由「保存」触发：全部成功关弹窗；部分成功保留弹窗展示明细。
+function onImported(result: ImportResult) {
+  store.loadModels(true)
+  store.loadGroups(true)
+  if (result.failed.length === 0) {
+    store.closeModelForm()
+    store.showToast('success', `已导入 ${result.created.length} 个模型`)
+  } else {
+    store.showToast('info', `已导入 ${result.created.length} 个，失败 ${result.failed.length} 个，详情见弹窗`)
+  }
 }
 </script>
 
@@ -58,7 +76,10 @@ function onSaved() {
         </button>
       </nav>
 
-      <!-- 页脚快捷动作：不是导航项，自身不带 aria-current（DESIGN §21）。 -->
+      <!-- 页脚快捷动作：不是导航项，自身不带 aria-current（DESIGN §21）。
+           桌面版（WebView2 壳）额外注入「退出应用」按钮：data-desktop-quit 由
+           壳的 bridgeJS 捕获并触发整程序退出；浏览器打开时 window.__DESKTOP__
+           不存在，按钮隐藏，Web 行为零变化。 -->
       <button
         type="button"
         class="nav-foot-btn"
@@ -67,6 +88,16 @@ function onSaved() {
       >
         <Heart :size="16" aria-hidden="true" />
         <span>打赏一下吧</span>
+      </button>
+      <button
+        v-if="isDesktopShell"
+        type="button"
+        class="nav-foot-btn quit-btn"
+        data-desktop-quit
+        aria-label="退出应用并清理临时文件"
+      >
+        <LogOut :size="16" aria-hidden="true" />
+        <span>退出应用</span>
       </button>
     </aside>
 
@@ -96,6 +127,7 @@ function onSaved() {
       :model="store.editingModel"
       @close="store.closeModelForm()"
       @saved="onSaved"
+      @imported="onImported"
     />
 
     <div class="toast-host" aria-live="polite" aria-atomic="false">
@@ -110,3 +142,8 @@ function onSaved() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.quit-btn { color: var(--muted); }
+.quit-btn:hover { background: var(--danger-bg); color: var(--danger-ink); }
+</style>

@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from '../api/client'
-import type { Model, Scene } from '../api/types'
+import { ALL_GROUPS, UNGROUPED } from '../api/types'
+import type { Model, ModelGroup, Scene } from '../api/types'
 
 export type ViewKey = 'home' | 'scenes' | 'history' | 'models' | 'about'
 
@@ -22,6 +23,14 @@ export const useAppStore = defineStore('app', () => {
   const modelsLoaded = ref(false)
   const modelsError = ref('')
 
+  const groups = ref<ModelGroup[]>([])
+  const groupsLoading = ref(false)
+  const groupsLoaded = ref(false)
+  const groupsError = ref('')
+  const activeGroupId = ref<string>(ALL_GROUPS)
+  /** 一次性消费的定位目标：模型管理页滚动高亮后清空，不持久化、不进 URL。 */
+  const focusModelId = ref('')
+
   // 场景列表由工作台选择器与「场景与模板」页共用；写操作后统一 force 刷新。
   const scenes = ref<Scene[]>([])
   const fallback = ref(false)
@@ -35,6 +44,7 @@ export const useAppStore = defineStore('app', () => {
   const toasts = ref<Toast[]>([])
   let toastSeq = 0
   let loadSeq = 0
+  let groupSeq = 0
   let sceneSeq = 0
 
   function navigate(view: ViewKey) {
@@ -84,6 +94,75 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  async function loadGroups(force = false) {
+    if (groupsLoading.value || (groupsLoaded.value && !force)) return
+    const seq = ++groupSeq
+    groupsLoading.value = true
+    groupsError.value = ''
+    try {
+      const data = await api.listGroups()
+      if (seq !== groupSeq) return
+      groups.value = Array.isArray(data) ? data : []
+      groupsLoaded.value = true
+    } catch (e) {
+      if (seq !== groupSeq) return
+      groupsError.value = e instanceof Error ? e.message : '分组加载失败'
+    } finally {
+      if (seq === groupSeq) groupsLoading.value = false
+    }
+  }
+
+  /** 筛选只切视图、不改数据；上限判定始终用全量 models。 */
+  const visibleModels = computed(() => {
+    if (activeGroupId.value === ALL_GROUPS) return models.value
+    if (activeGroupId.value === UNGROUPED) return models.value.filter((m) => !m.group_id)
+    return models.value.filter((m) => m.group_id === activeGroupId.value)
+  })
+
+  /** 工作台与生成面板只列启用模型；停用只影响可选性，不改配置与历史。 */
+  const usableModels = computed(() => models.value.filter((m) => m.enabled))
+
+  const groupCounts = computed(() => {
+    const counts: Record<string, number> = { [ALL_GROUPS]: models.value.length, [UNGROUPED]: 0 }
+    for (const g of groups.value) counts[g.id] = 0
+    for (const m of models.value) {
+      if (!m.group_id || !(m.group_id in counts)) counts[UNGROUPED] += 1
+      else counts[m.group_id] += 1
+    }
+    return counts
+  })
+
+  function setActiveGroup(id: string) { activeGroupId.value = id }
+  function consumeFocus() { focusModelId.value = '' }
+
+  /** 统一跳转定位：必要时自动切分组、清掉冲突筛选；目标不存在明确提示。 */
+  function gotoModel(modelId: string) {
+    navigate('models')
+    const target = models.value.find((m) => m.id === modelId)
+    if (!target) {
+      activeGroupId.value = ALL_GROUPS
+      focusModelId.value = ''
+      showToast('info', '模型已删除，无法定位')
+      return
+    }
+    const groupExists = groups.value.some((g) => g.id === target.group_id)
+    activeGroupId.value = target.group_id && groupExists ? target.group_id : UNGROUPED
+    focusModelId.value = target.id
+    loadModels(true)
+  }
+
+  function gotoGroup(groupId: string) {
+    navigate('models')
+    if (!groups.value.some((g) => g.id === groupId)) {
+      activeGroupId.value = ALL_GROUPS
+      focusModelId.value = ''
+      showToast('info', '分组已删除，已切回全部')
+      return
+    }
+    activeGroupId.value = groupId
+    focusModelId.value = ''
+  }
+
   async function loadScenes(force = false) {
     if (scenesLoading.value || (scenesLoaded.value && !force)) return
     const seq = ++sceneSeq
@@ -106,9 +185,13 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     activeView, models, modelsLoading, modelsLoaded, modelsError,
+    groups, groupsLoading, groupsLoaded, groupsError, activeGroupId, focusModelId,
+    visibleModels, usableModels, groupCounts,
     scenes, fallback, scenesLoading, scenesLoaded, scenesError,
     modelFormOpen, editingModel, toasts,
     navigate, openModelForm, closeModelForm,
-    showToast, dismissToast, runToastAction, loadModels, loadScenes,
+    showToast, dismissToast, runToastAction,
+    loadModels, loadGroups, loadScenes,
+    setActiveGroup, consumeFocus, gotoModel, gotoGroup,
   }
 })

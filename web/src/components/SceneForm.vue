@@ -2,24 +2,30 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { AlertCircle, X } from 'lucide-vue-next'
 import { api, ApiError } from '../api/client'
-import { MAX_RULES_CHARS, SCENE_KEY_PATTERN } from '../api/types'
+import { MAX_RULES_CHARS, SCENE_KEY_PATTERN, SCENE_SORT_ORDER_MAX, SCENE_SORT_ORDER_MIN } from '../api/types'
+import { ALL_GROUPS } from '../api/types'
 import type { GenerateSceneResult, Scene, SceneWrite } from '../api/types'
+import { useAppStore } from '../stores/app'
 import GenerateScenePanel from './GenerateScenePanel.vue'
 import GenerateRulesPanel from './GenerateRulesPanel.vue'
+import SceneDisplayFields from './SceneDisplayFields.vue'
 
 // 新增与编辑共用一个 860px 弹窗；常驻可见字段 4 个（组合名称 / 场景 / 任务类型 / 规则）。
 // 「新建场景」才展开标识与名称两个输入，不算常驻字段（DESIGN §19.2）。
 const props = defineProps<{ scene: Scene | null; existing: Scene[] }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
+const store = useAppStore()
+function onGotoModels() { emit('close'); store.setActiveGroup(ALL_GROUPS); store.navigate('models') }
 const DRAFT_KEY = 'prompt-enhancer:scene-draft'
 const NEW_SCENE = '__new__'
 
 const form = reactive({
   task_label: '', task_type: '', scene_choice: '',
   new_scene_key: '', new_scene_label: '', rules: '',
+  sort_order: 0, show_in_workbench: true,
 })
-const touched = reactive({ task_label: false, scene: false, task_type: false, key: false, label: false })
-const errors = reactive({ task_label: '', scene: '', task_type: '', new_scene_key: '', new_scene_label: '', rules: '' })
+const touched = reactive({ task_label: false, scene: false, task_type: false, key: false, label: false, sort_order: false })
+const errors = reactive({ task_label: '', scene: '', task_type: '', new_scene_key: '', new_scene_label: '', rules: '', sort_order: '' })
 const saving = ref(false)
 const saveError = ref('')
 const genBusy = ref(false)
@@ -27,7 +33,6 @@ const genConflict = ref(false)
 const firstRef = ref<HTMLInputElement | null>(null)
 const modalRef = ref<HTMLElement | null>(null)
 let previousFocus: HTMLElement | null = null
-
 const creating = computed(() => !props.scene)
 const sceneGroups = computed(() => {
   const out: Array<{ key: string; label: string }> = []
@@ -39,7 +44,6 @@ const sceneGroups = computed(() => {
 const charCount = computed(() => form.rules.length)
 const overLimit = computed(() => charCount.value > MAX_RULES_CHARS)
 const canSave = computed(() => !saving.value && !genBusy.value && !Object.values(errors).some(Boolean))
-
 function sceneKey() {
   return form.scene_choice === NEW_SCENE ? form.new_scene_key.trim() : form.scene_choice
 }
@@ -47,7 +51,6 @@ function sceneLabel() {
   if (form.scene_choice === NEW_SCENE) return form.new_scene_label.trim()
   return sceneGroups.value.find((g) => g.key === form.scene_choice)?.label ?? ''
 }
-
 // 规则解禁只针对 rules 字段；label 仍走后端 validateLabel（非法字面量/换行返回 42208）。
 // AI 生成的 label 会直接回填，这里即时拦一道，避免用户改完保存才被服务端拒绝。
 const LABEL_FORBIDDEN = ['{{', '## ①', '## ②', '## ③', '## ④', '## ⑤', '## ⑥'] as const
@@ -59,11 +62,17 @@ function labelError(value: string, name: string): string {
   if (LABEL_FORBIDDEN.some((x) => value.includes(x))) return `${name}不能包含标题或占位符字面量`
   return ''
 }
-
+function defaultSortOrder() {
+  const max = props.existing.reduce((acc, s) => Math.max(acc, s.sort_order ?? 0), 0)
+  return Math.min(max + 1, SCENE_SORT_ORDER_MAX)
+}
 function validate() {
   errors.task_label = labelError(form.task_label, '组合名称')
   // 规则格式已解禁：只保留 8000 字资源上限，不拦截 ## ① / {{ 等任何内容。
   errors.rules = overLimit.value ? `已超出 ${charCount.value - MAX_RULES_CHARS} 字，请精简` : ''
+  errors.sort_order = !Number.isInteger(form.sort_order)
+    || form.sort_order < SCENE_SORT_ORDER_MIN || form.sort_order > SCENE_SORT_ORDER_MAX
+    ? `排序值需为 ${SCENE_SORT_ORDER_MIN}–${SCENE_SORT_ORDER_MAX} 整数` : ''
   errors.scene = ''
   errors.task_type = ''
   errors.new_scene_key = ''
@@ -88,25 +97,26 @@ function validate() {
 
 // 输入即校验（错误是否显示由 touched 控制：首次失焦才报错）；
 // 新增态把已填内容存本地草稿，刷新/断网后可恢复。
-watch(form, () => {
-  validate()
-  if (creating.value) localStorage.setItem(DRAFT_KEY, JSON.stringify(form))
-}, { deep: true })
+watch(form, () => { validate(); if (creating.value) localStorage.setItem(DRAFT_KEY, JSON.stringify(form)) }, { deep: true })
 
 async function save() {
-  Object.assign(touched, { task_label: true, scene: true, task_type: true, key: true, label: true })
+  Object.assign(touched, { task_label: true, scene: true, task_type: true, key: true, label: true, sort_order: true })
   if (!validate()) return
   saving.value = true
   saveError.value = ''
   try {
     if (props.scene) {
-      // 改 scene_key / task_type 视为新组合，编辑态只改名称与规则（服务端仍会 40902）。
-      await api.updateScene(props.scene.id, { task_label: form.task_label.trim(), rules: form.rules })
+      // 改 scene_key / task_type 视为新组合，编辑态只改名称、规则、排序与显示开关（服务端仍会 40902）。
+      await api.updateScene(props.scene.id, {
+        task_label: form.task_label.trim(), rules: form.rules,
+        sort_order: form.sort_order, show_in_workbench: form.show_in_workbench,
+      })
     } else {
       const body: SceneWrite = {
         scene_key: sceneKey(), scene_label: sceneLabel(),
         task_type: form.task_type.trim(), task_label: form.task_label.trim(),
         rules: form.rules,
+        sort_order: form.sort_order, show_in_workbench: form.show_in_workbench,
       }
       await api.createScene(body)
     }
@@ -122,6 +132,7 @@ async function save() {
 }
 
 // 组合生成：结果逐字回填；已有同名场景直接选中，否则切到「新建场景」并带上标识与名称。
+// 生成结果不含排序与显示开关，保留默认「最高排序值 + 1 / 工作台显示」，保存后立即可见。
 // 同名组合只提示冲突、不锁死：用户改掉任务标识后即可保存（服务端 40902 仍兜底）。
 function onSceneGenerated(result: GenerateSceneResult) {
   form.task_label = result.task_label
@@ -164,8 +175,11 @@ onMounted(async () => {
     Object.assign(form, {
       task_label: props.scene.task_label, task_type: props.scene.task_type,
       scene_choice: props.scene.scene_key, rules: props.scene.rules,
+      sort_order: props.scene.sort_order, show_in_workbench: props.scene.show_in_workbench,
     })
   } else {
+    form.sort_order = defaultSortOrder()
+    form.show_in_workbench = true
     const raw = localStorage.getItem(DRAFT_KEY)
     if (raw) {
       try {
@@ -196,7 +210,7 @@ onUnmounted(() => previousFocus?.focus())
           <div v-if="saveError" class="banner banner-error" role="alert"><AlertCircle :size="16" />{{ saveError }}</div>
 
           <GenerateScenePanel v-if="creating" @generated="onSceneGenerated"
-            @generating-change="genBusy = $event" @goto-models="emit('close')" />
+            @generating-change="genBusy = $event" @goto-models="onGotoModels" />
 
           <div v-if="genConflict" class="banner banner-warn" role="status">
             <AlertCircle :size="16" aria-hidden="true" />
@@ -247,7 +261,14 @@ onUnmounted(() => previousFocus?.focus())
             scene_key: form.scene_choice, task_type: form.task_type,
             scene_label: sceneLabel(), task_label: form.task_label,
           }" @generated="onRulesGenerated" @generating-change="genBusy = $event"
-            @goto-models="emit('close')" />
+            @goto-models="onGotoModels" />
+
+          <SceneDisplayFields v-model:sort-order="form.sort_order" v-model:show-in-workbench="form.show_in_workbench"
+            :sort-invalid="touched.sort_order && Boolean(errors.sort_order)"
+            :sort-error="errors.sort_order" sort-label="排序值" collapsible
+            summary="更多设置（排序与工作台显示）"
+            hint="新增默认显示且排在最前；关闭后仅隐藏于工作台"
+            @blur="touched.sort_order = true" />
 
           <div class="field">
             <label class="field-label" for="combo-rules">工作规则（可后补）</label>
@@ -274,6 +295,5 @@ onUnmounted(() => previousFocus?.focus())
 .new-scene { padding-top: var(--space-sm); }
 .rule-editor { font-family: var(--font-sans); font-size: var(--fs-body); line-height: var(--lh-body); white-space: pre-wrap; min-height: 240px; }
 .counter-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
-.counter { font-size: var(--fs-small); color: var(--muted); }
-.counter.over { color: var(--danger-ink); }
+.counter { font-size: var(--fs-small); color: var(--muted); } .counter.over { color: var(--danger-ink); }
 </style>

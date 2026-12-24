@@ -4,6 +4,8 @@ package model
 type ModelView struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
+	GroupID         string            `json:"group_id"`
+	Enabled         bool              `json:"enabled"`
 	Protocol        string            `json:"protocol"`
 	BaseURL         string            `json:"base_url"`
 	APIKeyMasked    string            `json:"api_key_masked"`
@@ -20,7 +22,8 @@ type ModelView struct {
 // View 由服务层调用，masked 由 secrets.Mask 生成。
 func (m ModelConfig) View(masked string) ModelView {
 	return ModelView{
-		ID: m.ID, Name: m.Name, Protocol: m.Protocol, BaseURL: m.BaseURL,
+		ID: m.ID, Name: m.Name, GroupID: m.GroupID, Enabled: m.Enabled == nil || *m.Enabled,
+		Protocol: m.Protocol, BaseURL: m.BaseURL,
 		APIKeyMasked: masked, ModelName: m.ModelName, Capabilities: m.Capabilities,
 		CustomHeaders: m.CustomHeaders, MaxInputTokens: m.MaxInputTokens,
 		MaxOutputTokens: m.MaxOutputTokens, TimeoutMS: m.TimeoutMS,
@@ -68,4 +71,52 @@ type TestResult struct {
 	LatencyMS int64  `json:"latency_ms,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 	Message   string `json:"message"`
+}
+
+// UpstreamModel 是上游供应商返回的单个模型基本信息；只保留列表展示所需字段。
+type UpstreamModel struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name,omitempty"`
+	OwnedBy     string `json:"owned_by,omitempty"`
+}
+
+// UpstreamModelList 是 GET /api/v1/models/available 的响应体。
+// OK=false 表示上游拉取失败，是预期业务结果：HTTP 仍为 200，Message 说明原因，
+// 前端据此提示并可手输模型名，不让表单被上游故障卡死。
+type UpstreamModelList struct {
+	OK      bool            `json:"ok"`
+	Models  []UpstreamModel `json:"models"`
+	Message string          `json:"message,omitempty"`
+}
+
+// ImportFailure 是批量导入中单条失败的原因明细。
+type ImportFailure struct {
+	ModelName string `json:"model_name"`
+	Reason    string `json:"reason"`
+}
+
+// ImportResult 是 POST /api/v1/models/import 的响应体：部分成功是合法结果，
+// 全部失败才返回错误信封。
+type ImportResult struct {
+	Created []ModelView     `json:"created"`
+	Failed  []ImportFailure `json:"failed"`
+}
+
+// ImportRequest 是批量导入请求：同一供应商配置 + 一批上游模型名。
+type ImportRequest struct {
+	Base       ModelWrite `json:"base"`
+	ModelNames []string   `json:"model_names"`
+}
+
+// BatchFailure 是批量操作中单条未命中的原因明细。
+type BatchFailure struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+// BatchResult 是批量删除/启用禁用/归类的响应体：部分成功是合法结果，
+// 不存在的 ID 只进 Failed，不中断同批其他条目，也不新增错误码。
+type BatchResult struct {
+	Succeeded int            `json:"succeeded"`
+	Failed    []BatchFailure `json:"failed"`
 }

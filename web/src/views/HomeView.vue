@@ -4,7 +4,7 @@ import {
   AlertCircle, ArrowRight, Info, LoaderCircle, Plus, Sparkles,
 } from 'lucide-vue-next'
 import { ApiError, enhanceStream } from '../api/client'
-import { MAX_INPUT_CHARS, PLAIN_OUTPUT_TASK_TYPES } from '../api/types'
+import { MAX_INPUT_CHARS, PLAIN_OUTPUT_TASK_TYPES, sortScenesDesc } from '../api/types'
 import type { EnhanceResult, Scene } from '../api/types'
 import { useAppStore } from '../stores/app'
 import EnhanceResultPanel from '../components/EnhanceResult.vue'
@@ -30,9 +30,14 @@ const EXAMPLES = [
   '整理一份内部周报模板，包含本周进展、风险和下周计划',
 ]
 
+// 工作台只展示「显示开关」开启的组合；按排序值降序，默认选中排序最高项
+// （内置种子据此呈现「开发 / 通用」，前端不写死任何 scene_key / task_type）。
+const workbenchScenes = computed(() => sortScenesDesc(
+  store.scenes.filter((s) => s.show_in_workbench !== false),
+))
 const sceneGroups = computed(() => {
   const groups: Array<{ key: string; label: string; items: Scene[] }> = []
-  for (const s of store.scenes) {
+  for (const s of workbenchScenes.value) {
     let group = groups.find((g) => g.key === s.scene_key)
     if (!group) {
       group = { key: s.scene_key, label: s.scene_label, items: [] }
@@ -45,13 +50,14 @@ const sceneGroups = computed(() => {
 const taskOptions = computed(() => sceneGroups.value.find((g) => g.key === scene.value)?.items ?? [])
 const charCount = computed(() => input.value.length)
 const overLimit = computed(() => charCount.value > MAX_INPUT_CHARS)
-const noModel = computed(() => store.modelsLoaded && store.models.length === 0)
+const noModel = computed(() => store.modelsLoaded && store.usableModels.length === 0)
 const noScenes = computed(() => store.scenesLoaded && store.scenes.length === 0)
+const allHidden = computed(() => store.scenesLoaded && store.scenes.length > 0 && sceneGroups.value.length === 0)
 const canSubmit = computed(() => input.value.trim().length > 0
   && Boolean(modelId.value) && Boolean(scene.value) && Boolean(taskType.value)
   && !overLimit.value && status.value !== 'running')
 
-/** 幂等：场景列表刷新后把选中项收敛到现存组合，不写死任何 key。 */
+/** 幂等：场景列表/排序/开关变化后把选中项收敛到当前最高排序的可见组合。 */
 function syncSelection() {
   if (!sceneGroups.value.some((g) => g.key === scene.value)) {
     scene.value = sceneGroups.value[0]?.key ?? ''
@@ -61,6 +67,10 @@ function syncSelection() {
   }
 }
 watch(() => store.scenes, syncSelection)
+// 选中模型被停用后收敛到第一个可用模型，避免拿停用 ID 去提交。
+watch(() => store.usableModels, (rows) => {
+  if (!rows.some((m) => m.id === modelId.value)) modelId.value = rows[0]?.id ?? ''
+})
 
 function onSceneChange() {
   if (!taskOptions.value.some((o) => o.task_type === taskType.value)) {
@@ -80,7 +90,7 @@ function fillExample() {
 
 onMounted(async () => {
   await Promise.all([store.loadModels(), store.loadScenes()])
-  if (!modelId.value && store.models.length > 0) modelId.value = store.models[0].id
+  if (!modelId.value && store.usableModels.length > 0) modelId.value = store.usableModels[0].id
   syncSelection()
 })
 
@@ -134,6 +144,11 @@ async function runEnhance() {
           <span>还没有场景组合，先到「场景与模板」新增或恢复内置默认。</span>
           <button class="btn btn-sm" @click="store.navigate('scenes')">去场景与模板</button>
         </div>
+        <div v-else-if="allHidden" class="banner banner-warn">
+          <AlertCircle :size="16" aria-hidden="true" />
+          <span>所有场景组合都已在工作台隐藏，打开显示开关后即可使用。</span>
+          <button class="btn btn-sm" @click="store.navigate('scenes')">去场景与模板</button>
+        </div>
 
         <div class="field">
           <label class="field-label" for="enhance-input">一句模糊需求</label>
@@ -176,9 +191,12 @@ async function runEnhance() {
           <label class="field-label" for="model-select">使用模型</label>
           <select id="model-select" v-model="modelId" class="select">
             <option value="" disabled>{{ store.modelsLoading ? '模型加载中…' : '请选择模型' }}</option>
-            <option v-for="m in store.models" :key="m.id" :value="m.id">{{ m.name }} · {{ m.model_name }}</option>
+            <option v-for="m in store.usableModels" :key="m.id" :value="m.id">{{ m.name }} · {{ m.model_name }}</option>
           </select>
-          <span class="field-hint">API Key 由服务端保管，前端不可见</span>
+          <div class="model-hint-row">
+            <span class="field-hint">API Key 由服务端保管，前端不可见</span>
+            <button v-if="modelId" type="button" class="link-btn" @click="store.gotoModel(modelId)">定位此模型</button>
+          </div>
         </div>
 
         <div v-if="noModel" class="banner banner-info">
@@ -223,6 +241,7 @@ async function runEnhance() {
 .input-body { display: flex; flex-direction: column; gap: var(--space-lg); }
 .textarea { min-height: 260px; }
 .counter-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
+.model-hint-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
 .submit-row .btn { width: 100%; }
 .spin { animation: spin 300ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

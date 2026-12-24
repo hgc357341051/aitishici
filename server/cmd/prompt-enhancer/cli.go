@@ -65,14 +65,20 @@ func serve(cfg runtime.Runtime) int {
 		_ = runtime.ReportStartupFailure(cfg.LogFile, fmt.Errorf("场景目录初始化失败: %w", err))
 		return 1
 	}
+	groupRepo, err := store.NewGroups(cfg.DataDir)
+	if err != nil {
+		_ = runtime.ReportStartupFailure(cfg.LogFile, fmt.Errorf("分组目录初始化失败: %w", err))
+		return 1
+	}
 	registry := provider.NewRegistry()
-	models := service.NewModels(modelRepo, registry)
+	models := service.NewModels(modelRepo, registry, groupRepo)
 	sessions := service.NewSessions(sessionRepo)
 	scenes := service.NewScenes(sceneRepo)
+	groups := service.NewGroups(groupRepo, modelRepo)
 	engine := enhancer.NewService(models, registry, sessionRepo, scenes)
 	gen := generator.NewService(models, registry)
 	handler := httpapi.NewRouter(httpapi.Deps{
-		Models: models, Scenes: scenes, Sessions: sessions,
+		Models: models, Groups: groups, Scenes: scenes, Sessions: sessions,
 		Enhancer: engine, Generator: gen, DevUID: cfg.DevIdentity(), WebDir: cfg.WebDir,
 	})
 	listener, err := listen(cfg)
